@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gym progress simulator</title>
+<meta name="claude:search" content="An interactive gym progress simulator that projects muscle growth, strength, body weight and body fat over weeks or years from a training routine and diet. Enter body stats, calories, protein and sleep, build a routine with sets, reps, reps in reserve and loads, then scrub a timeline to watch a 3D body you can spin change size and colour muscle by muscle. Switch between flexing poses, zoom in on any muscle group to see its own progress, and load ready-made builds such as lean and athletic, powerlifter, calisthenics, swimmer, bodybuilder, sprinter or glutes and legs. A dark, black-and-red gym-style app with tabs for overview, muscles, strength, routine, diet and the science; works like a hypertrophy calculator and bulk or cut planner. A supplements tab shows what creatine, caffeine, protein powder and others add to the projection, graded by evidence, and each muscle estimate comes with a likely range.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;1,700;1,800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;
+--floor:#0d0e0f;--mat:#16181a;--steel:#202327;--line:#33373c;--chalk:#f4f2ec;--chalkm:#a9adb3;
+--red:#e3262b;--blue:#3d86f2;--fat:#f3c318;--skin:#3a3d42;--mus:#75605c;
+--disp:"Barlow Condensed","Arial Narrow",Impact,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--floor);color:var(--chalk);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:var(--disp);font-weight:800;font-style:italic;text-transform:uppercase;line-height:1;margin:0;letter-spacing:.01em}
+p{margin:0 0 12px}
+[hidden]{display:none!important}
+.scroll{overflow-x:auto}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--fat);outline-offset:2px}
+
+/* top bar */
+.bar{display:flex;align-items:center;gap:12px;padding:12px max(4vw,16px);background:#000}
+.bar svg{flex:none;width:38px;height:38px}
+.bar h1{font-size:clamp(24px,3.4vw,34px)}
+.bar h1 em{color:var(--red);font-style:inherit}
+.bar p{margin:0 0 0 auto;color:var(--chalkm);font-size:14px;text-align:end}
+.haz{height:8px;background:repeating-linear-gradient(-45deg,var(--fat) 0 14px,#111 14px 28px)}
+@media(max-width:620px){.bar p{display:none}}
+
+/* shell */
+.shell{max-width:1480px;margin:0 auto;padding:20px max(4vw,16px) 48px;display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:720px){.shell{grid-template-columns:minmax(280px,4fr) minmax(0,6fr)}.rig{position:sticky;top:14px;align-self:start}}
+@media(min-width:960px){.shell{grid-template-columns:minmax(340px,5fr) minmax(0,7fr);gap:32px}}
+
+/* stage */
+#stage{position:relative;width:100%;aspect-ratio:4/5;max-height:max(300px,min(660px,calc(100vh - 478px)));touch-action:pan-y;cursor:grab;user-select:none;overflow:hidden;border:1px solid var(--line);border-radius:4px;
+ background:radial-gradient(#ffffff0b 1px,transparent 1.6px) 0 0/14px 14px,radial-gradient(ellipse at 50% 36%,#30343a 0,#17191c 52%,#0a0b0c 100%)}
+#stage:active{cursor:grabbing}
+html:not(.has3d) #stage{cursor:default}
+#stage canvas{display:block;width:100%!important;height:100%!important}
+#stage::before,#stage::after{content:"";position:absolute;width:26px;height:26px;border:3px solid var(--red);pointer-events:none;z-index:2}
+#stage::before{left:10px;bottom:10px;border-right:0;border-top:0}
+#stage::after{right:10px;bottom:10px;border-left:0;border-top:0}
+#body{position:absolute;inset:44px 8px 8px;width:calc(100% - 16px);height:calc(100% - 52px)}
+.has3d #body{display:none}
+.sil{fill:var(--skin);stroke:var(--skin);stroke-linecap:round;transform-box:fill-box;transform-origin:center;transition:transform .25s}
+.mu{fill:var(--mus);stroke:#000;stroke-opacity:var(--def,.2);stroke-width:1.2;transform-box:fill-box;transform-origin:center;transition:transform .25s}
+.lab{fill:var(--chalkm);font:600 13px Barlow,sans-serif;text-anchor:middle}
+#tip{position:absolute;z-index:3;pointer-events:none;background:var(--chalk);color:#111;font-weight:600;font-size:14px;padding:4px 9px;border-radius:3px;white-space:nowrap;transform:translate(-50%,-130%)}
+.hud{position:absolute;top:10px;z-index:2;pointer-events:none;font-family:var(--disp);font-style:italic;text-transform:uppercase;line-height:1;text-shadow:0 1px 6px #000}
+.hud span{display:block;font-weight:700;font-size:15px;color:var(--chalkm);letter-spacing:.04em}
+.hud b{display:block;font-weight:800;font-size:clamp(34px,5vw,48px)}
+.hud.l{left:14px}.hud.r{right:14px;text-align:end}
+.hud.r b{font-size:clamp(24px,3.4vw,32px)}
+.vbar{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.vbar button{flex:1 1 64px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:3px;background:var(--mat);font:700 italic 17px var(--disp);text-transform:uppercase;letter-spacing:.03em;cursor:pointer;white-space:nowrap}
+.vbar button:hover{border-color:var(--chalk)}
+.vbar [data-v][aria-pressed=true]{background:var(--chalk);color:#111;border-color:var(--chalk)}
+html:not(.has3d) .vbar [data-v]{display:none}
+#heat{flex:2 1 170px}
+#heat::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:7px;background:var(--line);vertical-align:1px}
+#heat[aria-pressed=true]::before{background:var(--red);box-shadow:0 0 0 3px #e3262b44}
+.vbar [data-p][aria-pressed=true]{background:var(--red);color:#fff;border-color:var(--red)}
+#pbar{margin-top:6px}
+#pbar{flex-wrap:nowrap}
+#pbar button{flex:1 1 auto;padding:0 5px;font-size:15px;letter-spacing:0;white-space:nowrap}
+.zbar{display:flex;gap:6px;margin-top:6px}
+.zbar select{flex:1 1 0;font-weight:600}
+.zbar button{flex:none;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--line);border-radius:3px;background:var(--mat);font:700 italic 17px var(--disp);text-transform:uppercase;letter-spacing:.03em;cursor:pointer;white-space:nowrap}
+.zbar button:hover{border-color:var(--chalk)}
+#zexit{background:var(--chalk);color:#111;border-color:var(--chalk)}
+.stg{position:relative}
+#fcard{margin-top:8px;padding:10px 12px 8px;background:#000;border:1px solid var(--line);border-left:3px solid var(--red);border-radius:4px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px}
+.fc span{display:block;font:700 italic 13px var(--disp);text-transform:uppercase;letter-spacing:.05em;color:var(--chalkm);white-space:nowrap}
+.fc b{display:block;font:800 italic 24px/1.05 var(--disp);white-space:nowrap}
+.fc small{display:block;font-size:12px;line-height:1.25;color:var(--chalkm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fc .bt{height:10px;margin:7px 0 6px}
+#fspark{grid-column:1/-1;display:block;width:100%;height:28px;margin-top:2px}
+.fcs{grid-column:1/-1;display:flex;justify-content:space-between;font-size:12px;color:var(--chalkm)}
+@media(min-width:720px){#fcard{position:absolute;left:8px;right:8px;bottom:8px;margin:0;padding:8px 12px 4px;z-index:3;pointer-events:none;background:#000000c9;backdrop-filter:blur(5px)}.fc b{font-size:21px}.fcs{display:none}.foc #stage::before,.foc #stage::after{display:none}}
+.mu.sel{stroke:var(--fat);stroke-opacity:1;stroke-width:3}
+.cap{color:var(--chalkm);font-size:14px;margin:8px 0 0}
+@media(max-width:719px){:root{--chalkm:#c2c6cb}#stage{aspect-ratio:auto;height:min(34vh,300px);min-height:210px;max-height:none}.vbar{flex-wrap:nowrap}.vbar button{flex:1 1 0;padding:0 4px;font-size:15px}#pbar{overflow-x:auto;scrollbar-width:none}#pbar button{flex:1 0 auto;padding:0 3px;font-size:13px;letter-spacing:0}#fcard{margin-top:6px;padding:6px 10px 4px}.fcs,#ftag{display:none}#fspark{height:20px;margin:0}.fc .bt{margin:6px 0 0}.zbar button{padding:0 9px;font-size:15px}.fc b{font-size:21px}#heat{flex:2.4 1 0}.cap{display:none}.hud b{font-size:30px}.hud.r b{font-size:22px}.lede,#sub{font-size:15px}.shell{padding-top:12px;gap:14px}.deck{margin-top:8px;padding:10px 12px}}
+
+/* timeline */
+.deck{margin-top:12px;padding:14px;background:var(--mat);border:1px solid var(--line);border-radius:4px}
+.time{display:flex;gap:14px;align-items:center}
+.rng{flex:1}
+.rng label{display:block;font:700 italic 18px var(--disp);text-transform:uppercase;letter-spacing:.03em}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:32px;margin:0;padding:0;border:0;background:none;min-height:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:2px;background:linear-gradient(var(--red),var(--red)) 0/var(--fill,100%) 100% no-repeat,repeating-linear-gradient(90deg,#41454b 0 2px,#22252a 2px 6px)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:26px;margin-top:-9px;border-radius:2px;border:0;background:var(--chalk);box-shadow:0 0 0 3px #e3262b77}
+input[type=range]::-moz-range-track{height:8px;border-radius:2px;background:repeating-linear-gradient(90deg,#41454b 0 2px,#22252a 2px 6px)}
+input[type=range]::-moz-range-progress{height:8px;border-radius:2px;background:var(--red)}
+input[type=range]::-moz-range-thumb{width:16px;height:26px;border-radius:2px;border:0;background:var(--chalk);box-shadow:0 0 0 3px #e3262b77}
+.pri{min-height:48px;min-width:96px;padding:0 22px;border:0;background:var(--red);color:#fff;font:800 italic 21px var(--disp);text-transform:uppercase;letter-spacing:.04em;cursor:pointer;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%)}
+.pri:hover{background:#f43b40}
+.dur{display:flex;gap:6px;align-items:center;margin-top:10px;color:var(--chalkm);font-size:15px}
+.dur button{flex:1 1 0;white-space:nowrap;min-height:44px;padding:0 4px;border:1px solid var(--line);border-radius:3px;background:var(--floor);font:700 italic 17px var(--disp);text-transform:uppercase;cursor:pointer}
+.dur button:hover{border-color:var(--chalk)}
+.dur button[aria-pressed=true]{background:var(--chalk);color:#111;border-color:var(--chalk)}
+.dur input{flex:0 0 3.7em;width:3.7em;padding:6px 4px 6px 7px;margin-inline-start:2px}
+.dur span{font-size:13px}
+@media(min-width:720px) and (max-width:959px){.dur span{display:none}.dur{gap:4px}}
+.dur button{font-size:15px;letter-spacing:0}
+
+/* tabs */
+.tabs{display:flex;border-bottom:2px solid var(--line);overflow-y:hidden;scrollbar-width:none;position:sticky;top:0;z-index:5;background:var(--floor)}
+.tabs.more{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 48px),#0000);mask-image:linear-gradient(90deg,#000 calc(100% - 48px),#0000)}
+.tabs::-webkit-scrollbar{display:none}
+main{container-type:inline-size}
+.tab{flex:1 0 auto;min-height:48px;padding:0 clamp(7px,1.3cqw,16px);border:0;border-bottom:4px solid transparent;margin-bottom:-2px;background:none;color:var(--chalkm);font:800 italic clamp(17px,2.9cqw,21px) var(--disp);text-transform:uppercase;cursor:pointer;white-space:nowrap}
+.tab:hover{color:var(--chalk)}
+.tab[aria-selected=true]{color:var(--chalk);border-bottom-color:var(--red);background:linear-gradient(#0000,#e3262b1f)}
+.panel{padding-top:22px}
+.panel h2{font-size:clamp(30px,3.6vw,42px);margin-bottom:6px}
+.lede{color:var(--chalkm);max-width:64ch}
+h3{font-size:24px;margin:26px 0 10px}
+
+/* overview */
+#head{display:flex;flex-wrap:wrap;gap:4px 34px;align-items:flex-end;font-size:22px;color:var(--chalkm)}
+#head .when{flex:1 1 100%;font-size:22px;color:var(--chalk)}
+#head .fig{display:flex;align-items:baseline;gap:10px;white-space:nowrap}
+#head b{font-size:clamp(46px,10cqw,76px);font-weight:800;color:var(--chalk);line-height:.95}
+#head .mu-n b{color:var(--red)}
+#head .fat-n b{color:var(--fat)}
+#sub{color:var(--chalkm);max-width:66ch;margin-top:10px}
+.sth{display:flex;align-items:center;gap:12px;margin:22px 0 8px;font:700 italic 18px var(--disp);text-transform:uppercase;letter-spacing:.04em;color:var(--chalkm)}
+.sth::after{content:"";flex:1;height:6px;background:repeating-linear-gradient(90deg,var(--line) 0 2px,#0000 2px 6px)}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@container (min-width:600px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.stat{background:#000;border:1px solid var(--line);border-top:3px solid var(--a,var(--red));padding:11px 14px 12px;clip-path:polygon(0 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%)}
+.stat span{display:block;font:700 italic 15px var(--disp);text-transform:uppercase;letter-spacing:.05em;color:var(--chalkm)}
+.stat b{display:block;font:800 italic clamp(34px,4.2vw,46px)/1.02 var(--disp);white-space:nowrap}
+.stat small{display:block;margin-top:4px;font:700 italic 17px/1.1 var(--disp);text-transform:uppercase;letter-spacing:.03em;color:var(--a,var(--chalk));white-space:nowrap}
+.band{color:var(--chalkm);max-width:66ch;margin:6px 0 0}.band:empty{display:none}.band b{color:var(--chalk);font-weight:600}
+.sup{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 8px;padding:12px 16px 14px 8px;margin-top:10px;background:var(--mat);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:4px}
+.sup.on{border-left-color:var(--red)}
+.sup .ck{display:grid;place-items:center;width:44px;height:44px;cursor:pointer}
+.sup input[type=checkbox]{width:24px;height:24px;min-height:0;padding:0;accent-color:var(--red);cursor:pointer}
+.sup .sh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:44px}
+.sup .sn{font:800 italic 23px/1.05 var(--disp);text-transform:uppercase;cursor:pointer}
+.sup .dose{color:var(--chalkm);font-size:14px}
+.sup p{margin:2px 0 0;color:var(--chalkm);max-width:68ch}
+.sup .si{display:flex;flex-wrap:wrap;gap:10px 14px;margin-top:10px}
+.sup .si label{display:grid;gap:5px;font-size:14px;font-weight:600;color:var(--chalkm);flex:0 1 190px}
+.sup .si label.in{display:flex;align-items:center;gap:8px;flex:1 1 100%;min-height:44px;cursor:pointer}
+.gr{display:inline-block;padding:0 8px;font:700 italic 14px/1.6 var(--disp);text-transform:uppercase;letter-spacing:.04em;border:1px solid var(--line);color:var(--chalk);white-space:nowrap}
+.gr.gA{background:var(--chalk);border-color:var(--chalk);color:#111}.gr.gB{background:var(--fat);border-color:var(--fat);color:#111}.gr.gC{background:var(--steel)}
+.suph{font-size:22px;margin:24px 0 0}
+details.nb{margin-top:22px;border:1px solid var(--line);border-radius:4px;background:var(--mat)}
+details.nb summary{min-height:48px;display:flex;align-items:center;gap:10px;padding:0 16px;cursor:pointer;font:800 italic 22px var(--disp);text-transform:uppercase}
+details.nb summary::before{content:"+";color:var(--red);font-size:26px;width:16px}details.nb[open] summary::before{content:"−"}
+details.nb summary small{font:500 14px var(--body,inherit);text-transform:none;color:var(--chalkm);font-style:normal}
+details.nb ul{margin:0;padding:0 16px 14px;list-style:none}details.nb li{padding:10px 0;border-top:1px solid var(--line);color:var(--chalkm)}details.nb li b{color:var(--chalk);margin-inline-end:8px}
+.fine{font-size:14px;margin-top:16px}
+#supr .stats{margin-top:10px}#supr p{margin:0;color:var(--chalkm)}#supr .stat b{font-size:clamp(28px,3.6vw,38px)}#supr .stat small{white-space:normal}
+.src{margin:18px 0 0;padding:16px;background:var(--mat);border:1px solid var(--line);border-radius:4px;color:var(--chalkm);font-size:14px}
+.src h3{margin:0 0 8px;font-size:22px;color:var(--chalk)}.src ul{margin:0;padding-left:18px}.src li{margin:3px 0}.src a{color:var(--chalk)}
+.card{margin-top:18px;padding:16px;background:var(--mat);border:1px solid var(--line);border-radius:4px}
+.chh{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.chh h3{margin:0;font-size:22px}
+.chh span{color:var(--chalkm);font-size:14px}
+.btn{min-height:44px;padding:0 16px;border:1px solid var(--chalkm);border-radius:3px;background:transparent;font:700 italic 18px var(--disp);text-transform:uppercase;letter-spacing:.03em;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--chalk);background:#ffffff0d}
+.btn:disabled{opacity:.4;cursor:default}
+#chart{display:block;width:100%;height:230px;overflow:visible}
+#chart text{font:600 13px Barlow,sans-serif}
+#pinl{color:var(--chalkm);font-size:14px;margin:6px 0 0}
+#pinl:empty{display:none}
+#lim{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+#lim li{padding-left:20px;position:relative}
+#lim li::before{content:"";position:absolute;left:0;top:.45em;width:9px;height:9px;background:var(--red);transform:skewX(-14deg)}
+#lim li.ok::before{background:var(--chalkm)}
+#lim li.hz{padding:10px 12px 10px 20px;background:repeating-linear-gradient(-45deg,var(--fat) 0 6px,#111 6px 12px) 0 0/8px 100% no-repeat,#f3c3180d}
+#lim li.hz::before{display:none}
+
+/* muscles */
+.bar-r{display:grid;grid-template-columns:minmax(0,14.5em) minmax(0,1fr) 5.8em 42px;gap:12px;align-items:center;padding:8px 0 8px 8px;border-bottom:1px solid var(--line);cursor:pointer}
+.bar-r:hover{background:#ffffff09}
+.bar-r.on{background:#e3262b1c;box-shadow:inset 3px 0 0 var(--red)}
+.zm{width:42px;min-height:42px;padding:0;border:1px solid var(--line);border-radius:3px;background:var(--mat);cursor:pointer;display:grid;place-items:center}
+.zm:hover,.bar-r.on .zm{border-color:var(--chalk)}
+.bar-r.on .zm{background:var(--red);border-color:var(--red)}
+.zm svg{width:20px;height:20px;fill:none;stroke:var(--chalk);stroke-width:2.2;stroke-linecap:round}
+.bar-r b{font-weight:600}
+.bar-r small{display:block;color:var(--chalkm);font-size:13px;line-height:1.3}
+.bt{height:16px;background:repeating-linear-gradient(-45deg,#272a2e 0 2px,#191b1d 2px 5px);border-radius:2px;overflow:hidden}
+.bt i{display:block;height:100%;background:var(--red)}.bt i.neg{background:var(--blue)}
+.bv{text-align:end;font:800 italic 24px/1.05 var(--disp);white-space:nowrap}
+.bv small{font:500 13px Barlow,sans-serif}
+.pr{display:inline-block;margin-inline-start:8px;padding:0 7px;background:var(--red);color:#fff;font:700 italic 14px/1.5 var(--disp);text-transform:uppercase;letter-spacing:.04em;transform:skewX(-10deg);vertical-align:1px}
+.pr.lag{background:var(--line);color:var(--chalk)}
+td .pr{display:table;margin:5px 0 0 3px}
+.nw{white-space:nowrap}
+@container (max-width:460px){.bar-r{grid-template-columns:minmax(0,7.6em) minmax(0,1fr) 4.6em 40px;gap:7px;padding-left:4px}.zm{width:40px}.bv{font-size:21px}}
+
+/* tables */
+table{width:100%;border-collapse:collapse}
+th,td{text-align:start;padding:11px 10px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:700 italic 15px var(--disp);text-transform:uppercase;letter-spacing:.05em;color:var(--chalkm)}
+td small{display:block;color:var(--chalkm);font-size:13px}
+.up{color:var(--red);font-weight:600}
+@container (max-width:540px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:132px;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:122px;margin-inline-start:-132px;white-space:normal;color:var(--chalkm);font-size:13px}.stack td:empty{display:none}.stack td:first-child{padding-inline-start:0;font-weight:600;font-size:17px}.stack td:first-child::before{display:none}}
+
+/* forms */
+input,select{min-height:44px;padding:6px 9px;border:1px solid var(--line);border-radius:3px;background:#0a0b0b;color:var(--chalk);width:100%;font-size:16px}
+input:hover,select:hover{border-color:#5a6068}
+.rh{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.rh h2{font-size:clamp(30px,3.6vw,42px)}
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+.tools select{width:auto;max-width:100%}
+.rrow{display:grid;grid-template-columns:minmax(0,3.6fr) repeat(5,minmax(0,1fr)) 40px;gap:5px;align-items:center;padding:3px 0}
+.rrow input,.rrow select{padding:6px 5px;font-size:15px;text-overflow:ellipsis}
+.rrow input[type=number]{-moz-appearance:textfield;appearance:textfield;text-align:center}
+.rrow input::-webkit-inner-spin-button,.rrow input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.rhd span{white-space:nowrap;font-size:14px;letter-spacing:.02em}.rhd span+span{text-align:center}
+.rg{display:flex;align-items:baseline;gap:10px;margin:14px 0 2px;font-size:19px;color:var(--red)}
+.rg small{font:500 13px Barlow,sans-serif;text-transform:none;font-style:normal;color:var(--chalkm);letter-spacing:0}
+.rhd{font:700 italic 15px var(--disp);text-transform:uppercase;letter-spacing:.05em;color:var(--chalkm);margin-top:14px}
+.del{min-height:44px;width:40px;border:0;background:transparent;color:var(--chalkm);font-size:20px;cursor:pointer;border-radius:3px}
+.del:hover{color:var(--red)}
+@container (max-width:500px){.rrow{grid-template-columns:repeat(5,minmax(0,1fr)) 40px;padding:8px 0;border-bottom:1px solid var(--line)}.rrow>:first-child{grid-column:1/-1}.rhd{border:0}.rhd span:first-child{display:none}}
+#add{margin-top:14px}
+#rsum{margin:0}
+#rsum b{font:800 italic 26px var(--disp);text-transform:uppercase}
+.warn{color:var(--fat);font-weight:600}
+.note{color:var(--chalkm);font-size:14px;margin-top:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:3px;overflow:hidden;margin:6px 8px 14px 0;vertical-align:top}
+.seg label{position:relative;cursor:pointer}
+.seg input{position:absolute;opacity:0;width:1px;height:1px;min-height:0}
+.seg span{display:flex;align-items:center;min-height:44px;padding:0 18px;font:700 italic 19px var(--disp);text-transform:uppercase;letter-spacing:.03em;color:var(--chalkm)}
+.seg input:checked+span{background:var(--red);color:#fff}
+.seg input:focus-visible+span{outline:3px solid var(--fat);outline-offset:-3px}
+.fg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.fg .wide,.fg .w2{grid-column:1/-1}
+@container (min-width:600px){.fg{grid-template-columns:repeat(3,minmax(0,1fr))}.fg .w2{grid-column:auto}}
+.fg label{display:grid;gap:5px;font-size:14px;font-weight:600;color:var(--chalkm);align-content:start}
+.fg small{font-weight:500;font-size:13px}
+.hgt{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-height:44px;padding:0 14px 0 12px;border:1px solid var(--line);border-radius:99px;background:var(--floor);font-weight:600;cursor:pointer;white-space:nowrap}
+.chips button::before{content:"";display:inline-block;width:14px;height:14px;border-radius:50%;margin-inline-end:8px;vertical-align:-2px;background:radial-gradient(#0d0e0f 0 22%,var(--c) 24% 100%)}
+.chips button:hover{border-color:var(--chalk)}
+.chips button[aria-pressed=true]{border-color:var(--chalk);background:var(--steel);box-shadow:inset 0 -3px 0 var(--c)}
+
+/* builds */
+.builds{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(225px,100%),1fr));gap:10px;margin:10px 0 0}
+.bld{display:flex;flex-direction:column;gap:7px;padding:12px 14px 14px;background:var(--mat);border:1px solid var(--line);border-top:3px solid #4a4f56;border-radius:4px}
+.bld.on{border-color:var(--red);background:#e3262b14}
+.bld h4{margin:0;font:800 italic 23px/1 var(--disp);text-transform:uppercase;letter-spacing:.01em}
+.bld p{margin:0;flex:1;font-size:14px;line-height:1.4;color:var(--chalkm)}
+.tg{display:flex;flex-wrap:wrap;gap:4px}
+.tg span{padding:0 7px;border:1px solid var(--line);border-radius:2px;font:700 italic 13px/1.6 var(--disp);text-transform:uppercase;letter-spacing:.05em}
+.bld small{font-size:13px;color:var(--chalkm)}
+.bld .btn{align-self:flex-start;font-size:17px}
+.bld.on .btn{background:var(--red);border-color:var(--red);color:#fff}
+#bnote{margin:12px 0 0;padding:10px 12px 10px 20px;font-size:14px;background:repeating-linear-gradient(-45deg,var(--fat) 0 6px,#111 6px 12px) 0 0/8px 100% no-repeat,#f3c3180d}
+
+/* science */
+.model{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px;margin-top:16px}
+.model{counter-reset:st}
+.model p{counter-increment:st;margin:0;padding:16px 16px 16px 74px;position:relative;background:var(--mat);border:1px solid var(--line);border-left:3px solid var(--red);border-radius:4px}
+.model p::before{content:"0" counter(st);position:absolute;left:14px;top:12px;font:800 italic 44px/1 var(--disp);color:var(--red)}
+.model b{display:block;font:800 italic 23px/1.05 var(--disp);text-transform:uppercase;margin-bottom:6px}
+.foot{max-width:1480px;margin:0 auto;padding:0 max(4vw,16px) 28px;color:var(--chalkm);font-size:14px}
+@media(prefers-reduced-motion:reduce){.mu,.sil{transition:none}}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b0b0d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Gym Sim">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+</head>
+<body>
+<header>
+ <div class="bar">
+  <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#e3262b"/><circle cx="20" cy="20" r="14.5" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="1.5"/><circle cx="20" cy="20" r="8" fill="#b8bcc2"/><circle cx="20" cy="20" r="3.4" fill="#0d0e0f"/></svg>
+  <h1>Gym progress <em>simulator</em></h1>
+  <p>Your routine and diet, played forward.</p>
+ </div>
+ <div class="haz"></div>
+</header>
+
+<div class="shell">
+ <aside class="rig" aria-label="Body view and timeline">
+  <div class="stg">
+  <div id="stage">
+   <svg id="body" viewBox="0 0 420 436" role="img" aria-label="Front and back body map, each muscle coloured and sized by its growth"></svg>
+   <div id="tip" hidden></div>
+   <div class="hud l"><span>Week</span><b id="hudw">0</b></div>
+   <div class="hud r"><b id="hudk"></b><span id="hudb"></span></div>
+  </div>
+  <div id="fcard" hidden>
+   <div class="fc"><span>Size now</span><b id="fkg"></b><small id="fkg0"></small></div>
+   <div class="fc"><span>Hard sets / wk</span><b id="fsets"></b><small id="ftag"></small></div>
+   <div class="fc"><span>Natural limit</span><b id="fpc"></b><div class="bt"><i id="fbar"></i></div></div>
+   <svg id="fspark" viewBox="0 0 200 36" preserveAspectRatio="none" role="img" aria-label="This muscle's size across the simulated weeks"></svg>
+   <div class="fcs"><span>today</span><span id="fend"></span></div>
+  </div>
+  </div>
+  <div class="vbar" id="vbar"><button type="button" data-v="0">Front</button><button type="button" data-v="1.5708">Side</button><button type="button" data-v="3.1416">Back</button><button type="button" id="heat" aria-pressed="true">Growth colours</button></div>
+  <div class="vbar" id="pbar" role="group" aria-label="Pose" hidden></div>
+  <div class="zbar" id="zbar"><select id="zsel" aria-label="Zoom in on a muscle"><option value="">Zoom on a muscle…</option></select><button type="button" id="zprev" aria-label="Previous muscle" hidden>‹</button><button type="button" id="znext" aria-label="Next muscle" hidden>›</button><button type="button" id="zexit" hidden>Full body</button></div>
+  <p class="cap" id="cap">Redder and larger means more growth; blue means shrinking. Hover a muscle for its number.</p>
+  <div class="deck">
+   <div class="time">
+    <button id="play" class="pri" type="button">Play</button>
+    <div class="rng"><label for="wk" id="wkl">Week 26 of 26</label><input type="range" id="wk" min="0" max="26" value="26"></div>
+   </div>
+   <div class="dur" id="dur">
+    <button type="button" data-w="12">12 wk</button><button type="button" data-w="26">6 mo</button><button type="button" data-w="52">1 yr</button><button type="button" data-w="104">2 yr</button>
+    <input id="weeks" type="number" min="4" max="260" step="1" aria-label="Or type a number of weeks to simulate"><span>wk</span>
+   </div>
+  </div>
+ </aside>
+
+ <main>
+  <div class="tabs scroll" role="tablist" aria-label="Sections" id="tabs">
+   <button class="tab" role="tab" id="t-overview" aria-controls="p-overview" type="button">Overview</button>
+   <button class="tab" role="tab" id="t-muscles" aria-controls="p-muscles" type="button">Muscles</button>
+   <button class="tab" role="tab" id="t-strength" aria-controls="p-strength" type="button">Strength</button>
+   <button class="tab" role="tab" id="t-routine" aria-controls="p-routine" type="button">Routine</button>
+   <button class="tab" role="tab" id="t-you" aria-controls="p-you" type="button">You &amp; diet</button>
+   <button class="tab" role="tab" id="t-supps" aria-controls="p-supps" type="button">Supplements</button>
+   <button class="tab" role="tab" id="t-science" aria-controls="p-science" type="button">Science</button>
+  </div>
+
+  <section class="panel" role="tabpanel" id="p-overview" aria-labelledby="t-overview" tabindex="0">
+   <h2 id="head"><span class="when" id="hspan">Working it out</span><span class="fig mu-n"><b id="hm"></b> muscle</span><span class="fig fat-n"><b id="hf"></b> fat</span></h2>
+   <p id="sub"></p>
+   <p class="band" id="band"></p>
+   <p class="band" id="supo"></p>
+   <div class="sth" id="sth">Scoreboard</div>
+   <div class="stats" id="stats"></div>
+   <div class="card">
+    <div class="chh"><div><h3>The trend</h3><span id="cht">Change from today</span></div><button id="pin" class="btn" type="button">Pin to compare</button></div>
+    <svg id="chart" aria-label="Change in body weight, muscle and fat mass over time, with a shaded likely range around muscle"></svg>
+    <p id="pinl"></p>
+   </div>
+   <div class="card">
+    <div class="chh"><h3>What's holding you back</h3></div>
+    <ul id="lim"></ul>
+   </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="p-muscles" aria-labelledby="t-muscles" tabindex="0" hidden>
+   <h2 id="mh">Muscle growth</h2>
+   <p class="lede">Change in each muscle's mass, with the hard sets a week your routine gives it after effort and rep-range weighting. Pick a row to zoom the body in on that muscle.</p>
+   <div id="bars"></div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="p-strength" aria-labelledby="t-strength" tabindex="0" hidden>
+   <h2 id="sh">Strength</h2>
+   <p class="lede">Estimated one-rep max, the load your current sets move to, and how many reps you'd get with today's load.</p>
+   <p class="band" id="stn"></p>
+   <table class="stack" id="st"><thead><tr><th>Exercise</th><th>Est. 1RM</th><th>Same sets and reps</th><th>Reps at today's load</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="panel" role="tabpanel" id="p-routine" aria-labelledby="t-routine" tabindex="0" hidden>
+   <div class="rh">
+    <h2>Routine</h2>
+    <div class="tools">
+     <select id="preset" aria-label="Load a preset routine"><option value="">Load a preset…</option></select>
+     <button id="undo" class="btn" type="button" disabled>Undo</button>
+    </div>
+   </div>
+   <h3>Train for a build</h3>
+   <p class="lede">Each build loads a routine aimed at that physique and sets calories and protein to match. Loads are scaled to your body weight and training history.</p>
+   <div class="builds" id="builds"></div>
+   <p id="bnote" hidden></p>
+   <h3>Your routine</h3>
+   <p class="lede">Sets and reps are per session; ×/wk is how many times a week you do that exercise. RIR is reps left in reserve at the end of each set: 0 means to failure.</p>
+   <div class="rrow rhd" aria-hidden="true"><span>Exercise</span><span>Sets</span><span>Reps</span><span>RIR</span><span id="lw">Load, kg</span><span>×/wk</span><span></span></div>
+   <div id="rows"></div>
+   <button id="add" class="btn" type="button">Add exercise</button>
+   <div class="card"><p id="rsum"></p></div>
+   <p class="note">Starts with an example routine and body stats: replace them with your own. For bodyweight moves, load is the weight you add. Exercises are grouped by the muscle they work hardest. Undo also covers changes on the You &amp; diet tab.</p>
+  </section>
+
+  <section class="panel" role="tabpanel" id="p-you" aria-labelledby="t-you" tabindex="0" hidden>
+   <form id="youf" autocomplete="off">
+    <h2>You &amp; diet</h2>
+    <div class="seg" role="radiogroup" aria-label="Sex"><label><input type="radio" name="sex" id="sexm" value="m"><span>Male</span></label><label><input type="radio" name="sex" id="sexf" value="f"><span>Female</span></label></div><div class="seg" role="radiogroup" aria-label="Units"><label><input type="radio" name="units" id="ukg" value="kg"><span>kg, cm</span></label><label><input type="radio" name="units" id="ulb" value="lb"><span>lb, ft</span></label></div>
+    <div class="fg">
+     <label>Age<input id="age" type="number" inputmode="numeric" min="14" max="80"></label>
+     <label id="hc">Height, cm<input id="hcm" type="number" inputmode="decimal" min="130" max="220"></label>
+     <div id="hi" class="hgt"><label>Height, ft<input id="hft" type="number" inputmode="numeric" min="4" max="7"></label><label>in<input id="hin" type="number" inputmode="decimal" min="0" max="11.9"></label></div>
+     <label><span>Weight, <span class="uw">kg</span></span><input id="wt" type="number" inputmode="decimal" step="0.1"></label>
+     <label>Body fat, %<input id="bf" type="number" inputmode="decimal" step="0.5" min="4" max="50"></label>
+     <label>Training history<select id="exp"><option value="beg">New to lifting</option><option value="nov">Under a year</option><option value="int">1 to 3 years</option><option value="adv">3+ years, near my limit</option></select></label>
+     <label>Response to training<select id="gen"><option value="0.6">Low responder</option><option value="1">Average</option><option value="1.4">High responder</option></select></label>
+     <label class="wide">Activity outside the gym<select id="act"><option value="1.2">Desk job, few steps</option><option value="1.375">Some walking, 5–8k steps</option><option value="1.55">On my feet, 8–12k steps</option><option value="1.725">Physical job, 12k+ steps</option></select></label>
+    </div>
+    <h3>Diet and recovery</h3>
+    <div class="fg">
+     <label>Calories a day<input id="kcal" type="number" inputmode="numeric" step="50" min="1000" max="6000"></label>
+     <label>Protein, g a day<input id="prot" type="number" inputmode="numeric" step="5" min="0" max="400"><small id="pk"></small></label>
+     <label class="w2">Sleep, hours<input id="sleep" type="number" inputmode="decimal" step="0.5" min="4" max="11"></label>
+    </div>
+    <div class="card">
+     <p id="maint"></p>
+     <div class="chips" id="kch"><button type="button" data-k="0" style="--c:#f4f2ec">Maintenance</button><button type="button" data-k="300" style="--c:#f3c318">Lean bulk +300</button><button type="button" data-k="600" style="--c:#e3262b">Bulk +600</button><button type="button" data-k="-500" style="--c:#3d86f2">Cut −500</button></div>
+    </div>
+   </form>
+  </section>
+
+  <section class="panel" role="tabpanel" id="p-supps" aria-labelledby="t-supps" tabindex="0" hidden>
+   <h2>Supplements &amp; habits</h2>
+   <p class="lede">Tick what you take and the projection, the body and the strength table update. Each one counts only as far as the research supports, strongest evidence first. Next to training, food and sleep, most of them do very little.</p>
+   <div class="card" id="supr"></div>
+   <div id="supl"></div>
+   <details class="nb"><summary>Don't bother <small id="nbn"></small></summary><ul id="supn"></ul></details>
+   <p class="lede fine">This is not medical advice. If you take medication, have a health condition, are pregnant or are under 18, check with a doctor before taking supplements. Anabolic steroids, SARMs and prescription drugs are left out on purpose.</p>
+  </section>
+
+  <section class="panel" role="tabpanel" id="p-science" aria-labelledby="t-science" tabindex="0" hidden>
+   <h2>How the estimate works</h2>
+   <p class="lede">A planning model built from the training and nutrition research, not a promise. People on the same plan differ a lot, so muscle figures carry a range of about half above and below the estimate. Some numbers below come from solid meta-analyses, others are practitioner estimates or our own tuning, and each is labelled.</p>
+   <div class="model">
+    <p><b>Sets that count</b>A set counts fully for the muscle that drives the lift and about half for helpers (Pelland et al., 2025). Stopping short of failure costs a little: 0 reps in reserve counts 100%, 2 counts 92%, 5 counts 66% (direction from Robinson et al., 2024; the exact weights are our estimate). Anything from about 5 to 30 reps builds muscle about equally when taken close to failure (Schoenfeld et al., 2017, 2021).</p>
+    <p><b>More sets, less each</b>Growth keeps rising with weekly sets but each extra set adds less, and the research shows no point where more becomes worse (Pelland et al., 2025). Past about 10 sets for one muscle in one session the extra sets count half; that cut-off comes from a preprint and is less certain. High volume is only penalised here when sleep is short or you are in a deficit.</p>
+    <p><b>How fast, and the ceiling</b>The rate is tuned so a new lifter gains about 1.5 kg of lean mass in the first 12 weeks, in line with a meta-analysis of untrained men (Benito et al., 2020), and roughly halves each year after. Later-year rates rest on coaching models (McDonald, Aragon), not trials. Women gain at the same relative rate from a smaller base (Roberts et al., 2020; Refalo et al., 2025). Growth stops near a fat-free mass index of 25 for men (Kouri et al., 1995, a soft limit) and 21.5 for women (weak evidence).</p>
+    <p><b>Calories</b>Muscle gain falls in a straight line to zero at about a 500 kcal daily deficit (Murphy &amp; Koehler, 2022); newer lifters and people with more body fat are given until about 750. Maintenance gives 85% of the best rate, a surplus of 5–10% gives all of it, and anything beyond that is stored as fat (Helms et al., 2023). Fat is costed at 9,400 kcal per kg and lean tissue at 1,800 (Hall, 2008).</p>
+    <p><b>Protein</b>Growth is 80% of its best at 0.8 g per kg of body weight, full at 1.6 and at most 3% better by 2.2 (Morton et al., 2018; the true plateau could sit anywhere from 1.0 to 2.2). In a deficit, protein up to about 2.3 g per kg of lean mass protects muscle (Helms et al., 2014).</p>
+    <p><b>Cutting</b>How much of a loss comes from lean tissue follows Forbes's rule: the leaner you are, the more (Hall, 2007). Lifting and high protein each halve that share, tuned so that losing up to about 0.7% of body weight a week roughly holds lean mass (Garthe et al., 2011). Fat can only be burned so fast, about 69 kcal per kg of fat a day (Alpert, 2005), and metabolism slows by up to 10–15% in a long cut (Trexler et al., 2014). Near essential fat, about 5% for men and 12% for women, loss stalls.</p>
+    <p><b>Sleep and age</b>Growth runs at 100% on 7 hours or more, 85% on 6 and 70% on 5; short sleep in a deficit also shifts loss from fat to lean (Nedeltcheva et al., 2010, a small two-week study; Lamon et al., 2021). Age takes nothing off until 40, then 1% a year down to 70% of the best rate. The age curve is thin evidence.</p>
+    <p><b>Strength</b>One-rep max comes from load, reps and reps in reserve (Epley), which is good to about 3% up to 10 reps and rough above that. It then grows with the muscles each lift uses plus early skill gains: up to about 30% for a new lifter in the first 12 weeks, far less with experience, and more from heavy low-rep work (Hubal et al., 2005). Training short of failure costs strength nothing (Robinson et al., 2024).</p>
+    <p><b>Supplements</b>Creatine is the only one with a real effect on size and strength (Burke et al., 2023); its 0.5 kg cap on extra muscle is our inference, and its water weight is tracked apart from muscle and fat. Caffeine is solid for a single session (Grgic et al., 2018), not for long-term growth. HMB is solidly shown to do nothing in trained, well-fed people (Jakubowski et al., 2020). The drinking penalty comes from one eight-person lab study (Parr et al., 2014).</p>
+    <p><b>What it can't know</b>Individual response varies by about half either way, so read every muscle figure as a range. Daily scale swings of 1–2 kg from water and food aren't shown. Detraining, injuries, technique and exercise order aren't modelled. Many of the figures above were taken from memory of the papers and not re-read line by line for this build, so treat them as close, not exact.</p>
+   </div>
+   <div class="src"><h3>Main sources</h3><ul>
+    <li>Pelland et al., 2025, Sports Medicine: weekly sets, frequency and growth. <a href="https://doi.org/10.1007/s40279-025-02344-w">doi:10.1007/s40279-025-02344-w</a></li>
+    <li>Robinson et al., 2024, Sports Medicine: closeness to failure. <a href="https://doi.org/10.1007/s40279-024-02069-2">doi:10.1007/s40279-024-02069-2</a></li>
+    <li>Benito et al., 2020: lean mass gained by untrained men. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7068252">PMC7068252</a></li>
+    <li>Murphy &amp; Koehler, 2022: energy deficit and lean mass. <a href="https://doi.org/10.1111/sms.14075">doi:10.1111/sms.14075</a></li>
+    <li>Helms et al., 2023, Sports Medicine Open: size of surplus. <a href="https://doi.org/10.1186/s40798-023-00651-y">doi:10.1186/s40798-023-00651-y</a></li>
+    <li>Morton et al., 2018, British Journal of Sports Medicine: protein. <a href="https://doi.org/10.1136/bjsports-2017-097608">doi:10.1136/bjsports-2017-097608</a></li>
+    <li>Hall, 2008, International Journal of Obesity: energy in fat and lean tissue. <a href="https://doi.org/10.1038/sj.ijo.0803720">doi:10.1038/sj.ijo.0803720</a></li>
+    <li>Garthe et al., 2011: rate of weight loss in athletes. <a href="https://doi.org/10.1123/ijsnem.21.2.97">doi:10.1123/ijsnem.21.2.97</a></li>
+    <li>Nedeltcheva et al., 2010, Annals of Internal Medicine: sleep while dieting. <a href="https://doi.org/10.7326/0003-4819-153-7-201010050-00006">doi:10.7326/0003-4819-153-7-201010050-00006</a></li>
+    <li>Kouri et al., 1995: fat-free mass index limit. <a href="https://doi.org/10.1097/00042752-199510000-00003">doi:10.1097/00042752-199510000-00003</a></li>
+    <li>Burke et al., 2023: creatine and muscle size. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10180745/">PMC10180745</a></li>
+    <li>Grgic et al., 2018: caffeine and strength. <a href="https://doi.org/10.1186/s12970-018-0216-0">doi:10.1186/s12970-018-0216-0</a></li>
+    <li>Parr et al., 2014, PLOS ONE: alcohol after training. <a href="https://doi.org/10.1371/journal.pone.0088384">doi:10.1371/journal.pone.0088384</a></li>
+   </ul></div>
+  </section>
+ </main>
+</div>
+<p class="foot">Estimates for planning, not a promise. Your saved inputs stay in this browser.</p>
+
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script src="three.min.js"></script>
+<script src="body3d.js"></script>
+<script>
+{
+const LB=2.20462,$=i=>document.getElementById(i),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const MUS=[['chest','Chest',.05],['fdelt','Front delts',.016],['sdelt','Side delts',.019],['rdelt','Rear delts',.015],['biceps','Biceps',.026],['triceps','Triceps',.036],['fore','Forearms',.035],['back','Lats and upper back',.09],['traps','Traps',.035],['abs','Abs and obliques',.045],['lowb','Lower back',.04],['glutes','Glutes',.10],['quads','Quads',.14],['hams','Hamstrings',.07],['add','Adductors',.06],['calves','Calves',.055]];
+const MI=Object.fromEntries(MUS.map(m=>[m[0],m])),TR=MUS.reduce((a,m)=>a+m[2],0);
+// name, muscle weights, share of bodyweight lifted, fatigue cost
+const EX={
+bench:['Barbell bench press',{chest:1,fdelt:.5,triceps:.5},0,1.1],
+incdb:['Incline dumbbell press',{chest:.9,fdelt:.6,triceps:.4},0,1],
+dip:['Dip',{chest:.7,triceps:.8,fdelt:.4},.95,1],
+pushup:['Push-up',{chest:.9,fdelt:.4,triceps:.5,abs:.2},.64,.8],
+fly:['Cable fly',{chest:1,fdelt:.3},0,.6],
+ohp:['Overhead press',{fdelt:1,sdelt:.5,triceps:.6,traps:.3},0,1.1],
+lat:['Lateral raise',{sdelt:1,traps:.2},0,.6],
+face:['Face pull',{rdelt:1,traps:.4,back:.3},0,.6],
+rfly:['Rear delt fly',{rdelt:1,back:.2},0,.6],
+pullup:['Pull-up',{back:1,biceps:.6,rdelt:.3,fore:.3},1,1],
+pulldown:['Lat pulldown',{back:1,biceps:.5,rdelt:.3},0,.9],
+row:['Barbell row',{back:1,rdelt:.5,biceps:.4,lowb:.4,traps:.4},0,1.2],
+crow:['Seated cable row',{back:1,rdelt:.4,biceps:.4,traps:.4},0,.9],
+shrug:['Shrug',{traps:1,fore:.3},0,.7],
+curl:['Barbell curl',{biceps:1,fore:.4},0,.6],
+hammer:['Hammer curl',{biceps:.8,fore:.7},0,.6],
+push:['Triceps pushdown',{triceps:1},0,.6],
+ohe:['Overhead triceps extension',{triceps:1},0,.6],
+squat:['Back squat',{quads:1,glutes:.7,add:.6,lowb:.3,abs:.2},0,1.4],
+fsquat:['Front squat',{quads:1,glutes:.5,add:.5,abs:.3,back:.2},0,1.3],
+lpress:['Leg press',{quads:1,glutes:.5,add:.4},0,1],
+bss:['Bulgarian split squat',{quads:.9,glutes:.8,add:.5},.85,1.1],
+legext:['Leg extension',{quads:1},0,.6],
+rdl:['Romanian deadlift',{hams:1,glutes:.8,lowb:.6,add:.4,fore:.3},0,1.3],
+dl:['Deadlift',{glutes:.8,hams:.6,lowb:.9,quads:.5,traps:.5,back:.4,fore:.5,add:.5},0,1.6],
+thrust:['Hip thrust',{glutes:1,hams:.4},0,1],
+lcurl:['Leg curl',{hams:1,calves:.2},0,.7],
+calf:['Standing calf raise',{calves:1},0,.6],
+legraise:['Hanging leg raise',{abs:1,fore:.2},.35,.6],
+crunch:['Cable crunch',{abs:1},0,.6],
+hyper:['Back extension',{lowb:.8,glutes:.6,hams:.5},.5,.7],
+wrist:['Wrist curl',{fore:1},0,.5],
+chinup:['Chin-up',{back:.9,biceps:.8,fore:.3},1,1],
+invrow:['Inverted row',{back:.9,rdelt:.5,biceps:.4,traps:.4},.6,.7],
+pike:['Pike push-up',{fdelt:1,triceps:.6,sdelt:.3,traps:.2},.7,.8],
+pistol:['Pistol squat',{quads:1,glutes:.7,add:.5,abs:.2},.9,1],
+lunge:['Walking lunge',{quads:.8,glutes:.9,add:.5,hams:.3},.8,1],
+nordic:['Nordic curl',{hams:1,glutes:.2,calves:.2},.6,.9],
+scalf:['Single-leg calf raise',{calves:1},.95,.5],
+wheel:['Ab wheel rollout',{abs:1,back:.2,lowb:.2},.45,.7],
+cgbench:['Close-grip bench press',{triceps:1,chest:.6,fdelt:.4},0,1],
+pullover:['Straight-arm pulldown',{back:.9,triceps:.3,abs:.2},0,.6],
+kick:['Cable glute kickback',{glutes:1,hams:.3},0,.5],
+abduct:['Hip abduction',{glutes:.8},0,.5]};
+const EFF=[1,.97,.92,.85,.76,.66],FAT=[1.35,1.12,1,.9,.82,.75];
+const repF=r=>r<=2?.65:r<=4?.85:r<=30?1:r<=40?.85:.65;
+const SUP0=()=>({cre:false,caf:false,pp:0,ba:false,cit:false,ash:false,vitd:false,vdef:false,o3:false,dn:0,dk:0});
+const supOn=u=>!!(u&&(u.cre||u.caf||u.pp>0||u.ba||u.cit||u.ash||u.vitd||u.o3||u.dn>0));
+const KG=.0095;// base weekly growth rate, tuned to about 1.5 kg lean in a new lifter's first 12 weeks at 13 sets a muscle
+const X=(e,s,r,i,w,f)=>({e,s,r,i,w,f});
+const UL=[X('bench',3,8,2,70,2),X('row',3,10,2,60,2),X('ohp',3,8,2,40,2),X('pulldown',3,10,1,55,2),X('lat',3,15,1,10,2),X('curl',2,12,1,30,2),X('push',2,12,1,25,2),X('squat',3,6,2,90,2),X('rdl',3,8,2,80,2),X('lpress',2,12,1,150,2),X('lcurl',3,12,1,40,2),X('calf',3,12,1,60,2),X('legraise',2,12,1,0,2)];
+const PRESETS={
+ul:['Upper / lower, 4 days',UL],
+fb:['Full body, 3 days',[X('squat',3,5,2,85,3),X('bench',3,6,2,67.5,3),X('row',3,8,2,57.5,3),X('rdl',2,8,2,75,2),X('pulldown',3,10,2,50,2),X('ohp',2,8,2,37.5,2),X('lat',2,15,1,10,3),X('curl',2,12,1,27.5,2),X('push',2,12,1,25,2)]],
+ppl:['Push / pull / legs, 6 days',[X('bench',3,8,2,70,2),X('ohp',3,8,2,40,2),X('incdb',3,10,1,26,2),X('lat',4,15,1,10,2),X('push',3,12,1,25,2),X('ohe',2,12,1,20,2),X('pullup',3,8,2,0,2),X('row',3,8,2,60,2),X('face',3,15,1,20,2),X('curl',3,10,1,30,2),X('hammer',2,12,1,14,2),X('shrug',3,12,1,80,2),X('squat',3,6,2,90,2),X('rdl',3,8,2,80,2),X('lpress',3,12,1,150,2),X('lcurl',3,12,1,40,2),X('calf',4,12,1,60,2),X('legraise',3,12,1,0,2)]],
+fail:['Upper / lower, every set to failure',UL.map(x=>({...x,i:0}))],
+min:['Minimalist, 2 days',[X('squat',2,8,2,80,2),X('bench',2,8,2,65,2),X('row',2,10,2,55,2),X('rdl',2,8,2,70,2)]]};
+// builds: name, what it's for, emphasis, kcal vs. maintenance, protein g/kg, routine (loads for a 75 kg lifter under a year in)
+const BUILDS={
+lean:['Lean & athletic','Moderate volume at higher reps on a small deficit: hold on to strength and muscle while the fat comes off.',['Full body','Shoulders','Core'],-300,2,
+ [X('squat',3,8,2,80,2),X('rdl',3,10,2,70,2),X('bss',2,10,2,10,2),X('incdb',3,10,2,24,2),X('pullup',3,8,2,0,2),X('crow',3,12,2,50,2),X('ohp',3,10,2,35,2),X('lat',3,15,1,9,2),X('face',2,15,1,18,2),X('legraise',3,12,1,0,3),X('wheel',2,10,2,0,2)]],
+power:['Powerlifter','Heavy, low-rep squat, bench and deadlift with just enough accessory work to keep them moving. Built for the bar, not the mirror.',['Squat','Bench','Deadlift'],300,1.8,
+ [X('squat',5,4,2,100,2),X('bench',5,5,2,77.5,3),X('dl',4,3,2,125,1),X('cgbench',3,8,2,60,1),X('ohp',3,6,2,42.5,1),X('row',4,8,2,60,2),X('rdl',3,6,2,85,1),X('lpress',3,10,2,150,1),X('pulldown',3,10,2,55,2),X('push',3,12,1,25,1),X('hyper',3,12,2,0,1),X('crunch',3,12,1,30,2)]],
+cali:['Calisthenics','Bodyweight only: pull-ups, dips, push-ups and single-leg work. Big back, shoulders and arms on a lean frame.',['Bodyweight','Back','Arms','Core'],0,1.8,
+ [X('pullup',4,8,1,0,3),X('chinup',3,8,1,0,2),X('invrow',3,12,1,0,2),X('dip',4,10,1,0,3),X('pushup',4,15,1,0,3),X('pike',3,10,1,0,2),X('pistol',3,6,2,0,2),X('bss',3,10,1,0,2),X('nordic',3,6,2,0,2),X('scalf',3,15,1,0,2),X('legraise',4,12,1,0,3),X('hyper',2,15,2,0,2)]],
+swim:["Swimmer's build",'Wide lats and shoulders over a tight waist, with legs kept light. Lots of pulling, a little pressing, plenty of core.',['Lats','Shoulders','Core'],-150,1.8,
+ [X('pullup',4,8,2,0,2),X('pulldown',4,12,1,50,2),X('pullover',3,15,1,25,2),X('crow',3,12,1,50,2),X('lat',4,15,1,9,3),X('face',3,15,1,18,2),X('ohp',3,10,2,35,2),X('incdb',3,10,2,24,1),X('push',3,12,1,25,2),X('legraise',3,15,1,0,3),X('crunch',3,15,1,30,2),X('hyper',2,15,2,0,2),X('fsquat',2,10,2,60,1),X('lcurl',2,12,2,35,1)]],
+bb:['Classic bodybuilder','High volume across every muscle in a five-day split, eaten in a lean surplus. Size and symmetry everywhere.',['Everything','High volume'],300,2,
+ [X('bench',3,8,1,70,2),X('incdb',3,10,1,26,2),X('fly',3,12,1,15,1),X('ohp',3,8,2,40,1),X('lat',4,15,1,10,2),X('rfly',3,15,1,8,2),X('pulldown',3,10,1,55,2),X('row',3,8,2,60,2),X('crow',3,12,1,55,1),X('shrug',3,12,1,80,1),X('curl',3,10,1,30,2),X('hammer',2,12,1,14,1),X('push',3,12,1,25,2),X('ohe',2,12,1,20,1),X('squat',3,8,2,85,2),X('lpress',3,12,1,150,1),X('legext',3,15,1,45,1),X('rdl',3,10,2,75,2),X('lcurl',3,12,1,40,2),X('calf',4,12,1,60,2),X('crunch',3,15,1,30,2)]],
+sprint:['Sprinter / athlete','Powerful glutes, hamstrings, quads and calves with a strong but light upper body. Heavy and explosive, modest volume.',['Glutes','Hamstrings','Quads','Calves'],100,1.8,
+ [X('squat',4,5,2,95,2),X('rdl',3,6,2,85,2),X('thrust',3,8,2,90,2),X('bss',3,8,2,15,1),X('nordic',3,6,2,0,2),X('lcurl',3,10,1,40,1),X('calf',4,10,1,65,2),X('bench',3,6,2,72.5,2),X('pullup',3,6,2,0,2),X('ohp',2,8,2,40,1),X('legraise',3,12,1,0,2),X('hyper',2,12,2,0,1)]],
+glute:['Glutes & legs','Hip thrusts, squats and hinges three ways a week, with enough upper-body work to stay balanced.',['Glutes','Hamstrings','Quads'],150,1.8,
+ [X('thrust',4,10,1,85,2),X('squat',3,8,2,80,2),X('rdl',3,10,2,70,2),X('bss',3,10,1,10,2),X('lunge',3,12,2,15,1),X('kick',3,15,1,15,2),X('abduct',3,20,1,40,2),X('lcurl',3,12,1,35,2),X('legext',2,15,1,40,1),X('calf',3,15,1,55,2),X('pulldown',3,10,2,45,2),X('incdb',2,10,2,20,2),X('lat',2,15,1,8,2),X('crunch',3,15,1,25,2)]]};
+const DEF=()=>({u:'kg',p:{sex:'m',age:25,h:178,w:75,bf:18,exp:'nov',gen:'1',act:'1.375',kcal:2700,prot:140,sleep:7.5},weeks:26,wk:26,r:UL.map(x=>({...x})),pin:null,sup:SUP0()});
+let S,R,R0=null,hist=[],last=0,tm=null,V3=null,heat=true,foc=null,fpose=null,bnote='';
+
+function sim(S,bare){
+ const P=S.p,male=P.sex==='m',h=P.h/100,days=S.weeks*7;
+ // supplements and habits; "bare" runs the same plan without them
+ const U=bare?{...SUP0(),vdef:!!S.sup?.vdef}:{...SUP0(),...(S.sup||{})};
+ const kc=P.kcal+U.pp*4.8+U.dn*U.dk/7,prt=P.prot+U.pp;
+ let fm=P.w*P.bf/100,ffm=P.w-fm;
+ const untr=male?18.5:16,ceil=male?25:21.5,hn=6.1*(1.8-h);
+ const ffmi0=ffm/h/h+hn,pe={beg:.03,nov:.2,int:.45,adv:.7}[P.exp]??.2;
+ const p0=clamp(.5*clamp((ffmi0-untr)/(ceil-untr),0,.95)+.5*pe,0,.95);
+ const smm0=ffm*(male?.52:.47),room=.85*(ceil-untr)*h*h;
+ const m={},M0={},prog={},eff={},freq={},stim={};
+ for(const [id,,sh] of MUS){m[id]=M0[id]=smm0*sh;prog[id]=p0;eff[id]=0;freq[id]=0}
+ let fat=0,sets=0;
+ for(const x of S.r){const E=EX[x.e];if(!E)continue;const ws=x.s*x.f,ef=EFF[x.i]??.66,rf=repF(x.r);
+  const vm=1+(U.cre?.05:0)+(U.caf?.02:0)+(U.cit?.01:0)+(U.ba&&x.r>=15?.01:0);
+  sets+=ws;fat+=ws*E[3]*(FAT[x.i]??.75);
+  for(const k in E[1]){eff[k]+=ws*E[1][k]*ef*rf*vm;if(E[1][k]>=.5)freq[k]=Math.max(freq[k],x.f)}}
+ // diminishing returns with no downturn; sets past about 10 for one muscle in one session count half
+ let trn=0;
+ for(const [id,,sh] of MUS){let e=eff[id];const f=freq[id]||1,ps=e/f;if(ps>10)e=(10+(ps-10)*.5)*f;
+  stim[id]=1-Math.exp(-e/14);trn+=stim[id]*sh/TR}
+ const sl=clamp(1-Math.max(0,7-P.sleep)*.15,.55,1),cap=110,over=Math.max(0,fat/cap-1),shortS=clamp((7-P.sleep)/2,0,1);
+ const recF=b=>1-Math.min(.4,over*.6)*Math.max(shortS,clamp(-b/600,0,1));
+ const A=clamp(1-Math.max(0,P.age-40)*.01,.7,1)*(U.o3&&P.age>=60?1.03:1);
+ const hab=(1-.15*U.dn/7)*(U.vdef&&!U.vitd?.95:1);
+ const gen=+P.gen||1,act=+P.act||1.375,trainK=sets*8/7;
+ const pf=w=>{const g=prt/w;return g<.8?.5+.375*g:g<1.6?.8+.25*(g-.8):1+.03*Math.min(1,(g-1.6)/.6)};
+ const out=[],bmr0=370+21.6*ffm+3*fm;let at=0,floor=false,creX=0,rec0=1;
+ for(let d=0;d<=days;d++){
+  const wat=U.cre?Math.min(1,d/28):0,dry=ffm+fm,w=dry+wat;
+  const raw=(370+21.6*ffm+3*fm)*1.1+(act-1.1)*bmr0*dry/P.w+trainK,tdee=raw+at,b=kc-tdee;
+  if(d%7===0)out.push({wk:d/7,w,ffm,fm,bf:fm/w,wat,m:{...m},p:{...prog},tdee});
+  if(d===days)break;
+  // metabolic adaptation: burn creeps up in a surplus and down in a deficit, much more so when lean
+  // essential fat: about 5% of body weight for men, 12% for women. Close to it, fat loss tapers off and the body slows right down.
+  const ess=dry*(male?.05:.12),near=1-clamp((fm-ess)/(ess*.8),0,1);if(near>.5&&kc<raw)floor=true;
+  const diff=kc-raw,lean=Math.min(1,dry*(male?.04:.11)*2/fm);
+  at+=(clamp(diff*(diff<0?Math.min(.97,.15+.35*lean+.5*near):.25),-raw*(.08+.14*lean+.25*near),200)-at)/21;
+  let pa=0;for(const [id,,sh] of MUS)pa+=prog[id]*sh/TR;
+  // energy: no gain at about a 500 kcal deficit (750 with more fat to spare or early in training), 85% at maintenance, full at a 5-10% surplus
+  const Z=500+250*Math.max(clamp((fm/dry-(male?.2:.28))/.08,0,1),clamp((.3-pa)/.15,0,1));
+  const N=b>=0?.85+.15*Math.min(1,b/(.075*tdee)):Math.max(-1,.85*(1+b/Z));
+  // very lean bodies stop building: growth fades out over the last 4 points of body fat above essential
+  const Pf=pf(dry),rec=recF(b),g=sl*A*gen*hab*rec*clamp((fm/dry-(male?.05:.12))/.04,0,1);if(!d)rec0=rec;
+  let dS=0;
+  for(const [id,,sh] of MUS){const st=stim[id],cm=U.cre&&creX<.43?1.09:1;
+   let up=m[id]*KG*st*(1-prog[id])**2*Math.max(N,0)*Pf*g*cm,dm=up;creX+=up*(1-1/cm)/7;
+   if(st<.15)dm-=m[id]*.002*(1-st/.15)*prog[id];
+   if(N<0)dm+=m[id]*.004*N*(1-.7*st)*(2-Pf);
+   dm/=7;m[id]+=dm;prog[id]=clamp(prog[id]+dm/(room*sh/TR),0,.98);dS+=dm}
+  let dffm=dS*1.15,dfm;const net=b-dffm*1800;
+  if(net>=0)dfm=net/9400;
+  else{// Forbes: the leaner you are, the more of a loss is lean. Lifting and protein each halve that share; short sleep raises it.
+   const pk=clamp((prt/ffm-1)/1.3,0,1),fr=10.4/(10.4+fm)*(1-.5*trn)*(1-.5*pk)*(1+.6*clamp((7-P.sleep)/1.5,0,1));
+   const s=1-(1-Math.min(1,fr))*(1-near),kg=net/(s*1800+(1-s)*9400);let ln=-kg*s,fl=-kg*(1-s);
+   const mob=69*fm/9400;if(fl>mob){ln+=(fl-mob)*9400/1800*.5;fl=mob}
+   dfm=-fl;if(ln>0){let t=0;for(const [id] of MUS)t+=m[id];for(const [id] of MUS)m[id]*=1-ln*.5/t;dffm-=ln}}
+  ffm+=dffm;fm=Math.max(Math.min(ess,P.w*P.bf/100),fm+dfm)}
+ // strength: early skill gains saturate over about 12 weeks; reps in reserve cost nothing here
+ const NM={beg:.3,nov:.15,int:.06,adv:.03}[P.exp]??.15;
+ const ex=S.r.filter(x=>EX[x.e]).map(x=>{const E=EX[x.e],bw=E[2],e0=(x.w+bw*P.w)*(1+(x.r+x.i)/30);
+  const sp=x.r<=5?1.15:x.r<=8?1.05:x.r<=12?.9:x.r<=20?.75:.6,pr=Math.min(1,Math.sqrt(x.s*x.f/6));
+  const s=out.map(o=>{let n=0,dn=0;for(const k in E[1]){n+=E[1][k]*o.m[k];dn+=E[1][k]*M0[k]}
+   return e0*(n/dn)**.85*(1+NM*sp*pr*(1-Math.exp(-o.wk/5)))*(1+(U.cre?.04*Math.min(1,o.wk/6):0)+(U.ash?.015*Math.min(1,o.wk/8):0))});
+  return {x,E,bw,s,rough:x.r+x.i>10}});
+ return {out,M0,eff,stim,rec:rec0,fat,cap,sets,ex,hn,floor,Pf:pf(P.w),sl,kc,prt,U};
+}
+
+// formatting
+const uv=v=>S.u==='lb'?v*LB:v;
+const sg=(x,d=1)=>{const s=Math.abs(x).toFixed(d);return (x<0&&+s?'−':'+')+s};
+const fw=(v,d=1)=>uv(v).toFixed(d)+' '+S.u;
+const fd=(v,d=1)=>sg(uv(v),d)+' '+S.u;
+const rl=v=>S.u==='lb'?Math.round(v*LB):Math.round(v*2)/2;
+const fl=(v,bw)=>{const r=rl(v);if(!bw)return r+' '+S.u;if(Math.abs(r)<(S.u==='lb'?1:.5))return 'Bodyweight';return 'BW '+(r<0?'− ':'+ ')+Math.abs(r)+' '+S.u};
+const ksep=n=>Math.round(n).toLocaleString('en-US');
+const msum=o=>MUS.reduce((a,[id])=>a+o.m[id],0);
+const ffmi=o=>o.ffm/(S.p.h/100)**2+R.hn;
+
+// body map
+const E2=(cx,cy,rx,ry,r=0)=>`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"${r?` transform="rotate(${r} ${cx} ${cy})"`:''}/>`;
+const FR=[['traps','<path d="M88,62 C82,70 72,76 62,80 C74,82 86,80 94,78Z"/>'],['chest','<path d="M99,86 C88,82 72,82 62,90 C58,104 64,120 80,124 C90,126 97,121 99,116Z"/>'],['sdelt',E2(51,98,6,14,12)],['fdelt',E2(60,96,9,14,20)],['biceps',E2(47,134,8,20,8)],['fore',E2(40,204,8,28,6)],['abs','<rect x="89.5" y="130" width="9.5" height="22" rx="4"/><rect x="89.5" y="155" width="9.5" height="22" rx="4"/><rect x="89.5" y="180" width="9.5" height="24" rx="4"/>'],['abs',E2(79,166,7,22,-8)],['add',E2(96,262,5,22,-6)],['quads',E2(82,284,14,44,-2)+E2(93,313,7,12)],['calves',E2(82,362,7,24,2)]];
+const BK=[['back','<path d="M300,96 C284,98 274,108 274,124 C278,154 292,182 307,200 L309,140 C306,120 304,106 300,96Z"/>'],['traps','<path d="M310,58 C304,66 290,74 272,80 C288,90 302,112 310,138Z"/>'],['sdelt',E2(258,99,6,13,12)],['rdelt',E2(268,96,10,12,-20)],['triceps',E2(256,138,9,21,8)],['fore',E2(249,204,8,28,6)],['lowb',E2(304,188,5,30)],['glutes',E2(291,250,19,21)],['hams',E2(292,300,13,36,-2)],['add',E2(305,278,5,18)],['calves',E2(294,362,10,25,2)]];
+const HALF='<line x1="54" y1="94" x2="44" y2="168" stroke-width="22"/><line x1="44" y1="168" x2="36" y2="246" stroke-width="17"/><circle cx="35" cy="257" r="9"/><line x1="82" y1="244" x2="85" y2="330" stroke-width="34"/><line x1="85" y1="330" x2="87" y2="400" stroke-width="22"/><ellipse cx="90" cy="414" rx="12" ry="6"/>';
+const SIL=`<g class="sil"><ellipse cx="100" cy="36" rx="17" ry="21"/><line x1="100" y1="50" x2="100" y2="74" stroke-width="20"/><path d="M64,78 C80,72 120,72 136,78 C146,82 150,92 148,104 C144,130 134,150 132,175 C131,195 134,215 136,236 L134,262 C120,270 108,262 100,258 C92,262 80,270 66,262 L64,236 C66,215 69,195 68,175 C66,150 56,130 52,104 C50,92 54,82 64,78Z"/>${HALF}<g transform="matrix(-1 0 0 1 200 0)">${HALF}</g></g>`;
+const grp=l=>l.map(([id,el])=>`<g class="mu" data-m="${id}"><title></title>${el}</g>`).join('');
+$('body').innerHTML=SIL+grp(FR)+`<g transform="matrix(-1 0 0 1 200 0)">${grp(FR)}</g><g transform="translate(210,0)">${SIL}</g>`+grp(BK)+`<g transform="matrix(-1 0 0 1 620 0)">${grp(BK)}</g><text class="lab" x="100" y="432">Front</text><text class="lab" x="310" y="432">Back</text>`;
+const col=p=>p>=0?`color-mix(in oklab, var(--red) ${Math.min(100,p/15*100).toFixed(0)}%, var(--mus))`:`color-mix(in oklab, var(--blue) ${Math.min(100,-p/6*100).toFixed(0)}%, var(--mus))`;
+
+function figure(o){
+ const svg=$('body');
+ for(const g of svg.querySelectorAll('.mu')){const id=g.dataset.m,r=o.m[id]/R.M0[id],p=(r-1)*100;
+  g.classList.toggle('sel',id===foc);g.style.fill=heat?col(p):'var(--mus)';g.style.transform=`scale(${(r**.7).toFixed(4)})`;g.firstChild.textContent=`${MI[id][1]}: ${sg(p)}%`}
+ for(const s of svg.querySelectorAll('.sil'))s.style.transform=`scaleX(${(.9+o.bf*.6).toFixed(4)})`;
+ svg.style.setProperty('--def',(clamp((.24-o.bf)/.14,0,1)*.65+.08).toFixed(3));
+ if(V3){const ratio={};const wq=1+(o.wat||0)/msum(o);for(const [id] of MUS)ratio[id]=o.m[id]/R.M0[id]*wq;V3.set({sex:S.p.sex,bf:o.bf,ratio,prog:o.p,heightCm:S.p.h})}
+}
+
+function chart(){
+ const svg=$('chart'),W=svg.clientWidth||600,H=230,L=40,Rm=104,T=12,B=26;
+ const o=R.out,base=o[0],ser=o.map(q=>({wk:q.wk,w:uv(q.w-base.w),l:uv(msum(q)-msum(base)),f:uv(q.fm-base.fm)}));
+ const pin=S.pin?S.pin.s.filter(q=>q.wk<=S.weeks).map(q=>({wk:q.wk,w:uv(q.w),l:uv(q.m??q.l),f:uv(q.f)})):[];
+ let lo=0,hi=0;for(const q of ser.concat(pin)){lo=Math.min(lo,q.w,q.l,q.f);hi=Math.max(hi,q.w,q.l,q.f)}
+ for(const q of ser){lo=Math.min(lo,q.l*1.5);hi=Math.max(hi,q.l*1.5)}
+ const span=Math.max(hi-lo,2),st=[.5,1,2,5,10,20,50].find(s=>span/s<=6)||100;
+ lo=Math.floor(lo/st)*st;hi=Math.ceil(hi/st)*st;if(hi===lo)hi+=st;
+ const x=w=>L+(W-L-Rm)*w/S.weeks,y=v=>T+(H-T-B)*(hi-v)/(hi-lo);
+ const line=(a,k)=>a.map((q,i)=>(i?'L':'M')+x(q.wk).toFixed(1)+','+y(q[k]).toFixed(1)).join('');
+ let g='';
+ for(let v=lo;v<=hi+1e-9;v+=st)g+=`<line x1="${L}" x2="${W-Rm}" y1="${y(v)}" y2="${y(v)}" stroke="${Math.abs(v)<1e-9?'#6a6d72':'#2e3034'}"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" fill="var(--chalkm)">${v>0?'+':v<0?'−':''}${+Math.abs(v).toFixed(1)}</text>`;
+ const ws=[1,2,4,8,13,26,52].find(s=>S.weeks/s<=7)||104;
+ for(let w=0;w<=S.weeks;w+=ws)g+=`<text x="${x(w)}" y="${H-6}" text-anchor="middle" fill="var(--chalkm)">${w?'wk '+w:'today'}</text>`;
+ const K=[['w','Weight','var(--chalk)'],['l','Muscle','var(--red)'],['f','Fat','var(--fat)']];
+ if(pin.length)for(const [k,,c] of K)g+=`<path d="${line(pin,k)}" fill="none" stroke="${c}" stroke-width="2.5" stroke-dasharray="7 5" opacity=".85"/>`;
+ if(pin.length){const pe=pin[pin.length-1];let py=K.map(([k,,c])=>({c,v:pe[k],y:y(pe[k])-7})).sort((a,b)=>a.y-b.y);for(let i=1;i<py.length;i++)if(py[i].y-py[i-1].y<13)py[i].y=py[i-1].y+13;
+  for(const l of py)g+=`<text x="${x(pe.wk)-8}" y="${l.y}" text-anchor="end" fill="${l.c}" style="font-size:12px;paint-order:stroke" stroke="var(--mat)" stroke-width="3">pinned ${sg(l.v)}</text>`}
+ g+=`<path d="${ser.map((q,i)=>(i?'L':'M')+x(q.wk).toFixed(1)+','+y(q.l*1.5).toFixed(1)).join('')}${ser.slice().reverse().map(q=>'L'+x(q.wk).toFixed(1)+','+y(q.l*.5).toFixed(1)).join('')}Z" fill="var(--red)" opacity=".16"/>`;
+ for(const [k,,c] of K)g+=`<path d="${line(ser,k)}" fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round"/>`;
+ const e=ser[ser.length-1],labs=K.map(([k,n,c])=>({n,c,v:e[k],y:y(e[k])})).sort((a,b)=>a.y-b.y);
+ for(let i=1;i<labs.length;i++)if(labs[i].y-labs[i-1].y<17)labs[i].y=labs[i-1].y+17;
+ for(const l of labs)g+=`<text x="${W-Rm+8}" y="${l.y+4}" fill="${l.c}">${l.n} ${sg(l.v)}</text>`;
+ const q=ser[S.wk]||e,mx=x(S.wk);
+ g+=`<line x1="${mx}" x2="${mx}" y1="${T}" y2="${H-B}" stroke="var(--chalkm)" stroke-dasharray="2 3"/>`;
+ for(const [k,,c] of K)g+=`<circle cx="${mx}" cy="${y(q[k])}" r="4.5" fill="${c}" stroke="var(--floor)" stroke-width="2"/>`;
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=g;
+}
+
+function week(){
+ const o=R.out[S.wk]||R.out[R.out.length-1],o0=R.out[0];
+ $('wk').max=S.weeks;$('wk').value=S.wk;$('wk').style.setProperty('--fill',(S.wk/S.weeks*100).toFixed(1)+'%');$('wkl').textContent=S.wk?`Week ${S.wk} of ${S.weeks}`:`Today, week 0 of ${S.weeks}`;
+ figure(o);
+ const ms=msum(o)-msum(o0);
+ const lost=uv(ms)<=-.05;
+ const st=[['Body weight',fw(o.w),fd(o.w-o0.w)+(o.wat>.05?`, ${fw(o.wat)} water`:''),'var(--chalk)'],['Body fat',(o.bf*100).toFixed(1)+'%',sg((o.bf-o0.bf)*100)+' pts','var(--fat)'],[lost?'Muscle lost':'Muscle added',lost?fw(-ms):fd(ms),'from '+fw(msum(o0)),lost?'var(--blue)':'var(--red)'],['FFMI',ffmi(o).toFixed(1),'from '+ffmi(o0).toFixed(1),'var(--chalkm)']];
+ $('stats').innerHTML=st.map(([a,b,c,d])=>`<div class="stat" style="--a:${d}"><span>${a}</span><b>${b}</b><small>${c}</small></div>`).join('');
+ $('sth').textContent=S.wk?`Scoreboard, week ${S.wk}`:'Scoreboard, today';$('hudw').textContent=S.wk;
+ const tag=e=>e<4?'maintenance only':e<10?'moderate':e<=25?'productive':'high, thin returns';
+ if(foc){// zoomed on one muscle: the readout and card are about it alone
+  const m=o.m[foc],m0=R.M0[foc],g=(m/m0-1)*100,e=R.eff[foc],pc=clamp(o.p?.[foc]??0,0,1)*100,c=g<-.05?'var(--blue)':'var(--red)';
+  $('hudk').textContent=sg(g)+'%';$('hudb').textContent=MI[foc][1];
+  $('fkg').textContent=fw(m,2);$('fkg0').textContent=`${fd(m-m0,2)} so far`;
+  $('fsets').textContent=e.toFixed(1);$('ftag').textContent=tag(e);
+  $('fpc').textContent=pc.toFixed(0)+'%';$('fbar').style.width=pc.toFixed(1)+'%';
+  const v=R.out.map(q=>q.m[foc]),lo=Math.min(m0,...v),hi=Math.max(m0,...v),sp=hi-lo||1,n=Math.max(1,v.length-1),px=i=>(i/n*200).toFixed(1),py=x=>(33-(x-lo)/sp*30).toFixed(1);
+  $('fspark').innerHTML=`<line x1="0" x2="200" y1="${py(m0)}" y2="${py(m0)}" stroke="#6a6d72" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/><path d="M${v.map((x,i)=>px(i)+','+py(x)).join('L')}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><line x1="${px(S.wk)}" x2="${px(S.wk)}" y1="0" y2="36" stroke="var(--chalk)" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  $('fend').textContent='week '+S.weeks}
+ else{$('hudk').textContent=fw(o.w);$('hudb').textContent=(o.bf*100).toFixed(1)+'% body fat'}
+ const rows=MUS.map(([id,n])=>({id,n,g:(o.m[id]/R.M0[id]-1)*100,kg:o.m[id]-R.M0[id],e:R.eff[id]})).sort((a,b)=>b.g-a.g);
+ const mx=Math.max(4,...rows.map(r=>Math.abs(r.g)))*1.12;
+ $('mh').textContent=S.wk?`Muscle growth by week ${S.wk}`:'Muscle growth';
+ $('bars').innerHTML=rows.map((r,i)=>`<div class="bar-r${r.id===foc?' on':''}" data-z="${r.id}"><div><b>${r.n}</b>${!i&&r.g>.05?'<span class="pr">Top gainer</span>':r.e<4?'<span class="pr lag">Undertrained</span>':''}<small>${r.e.toFixed(1)} sets/wk, ${tag(r.e)}</small></div><div class="bt"><i class="${r.g<0?'neg':''}" style="width:${(Math.abs(r.g)/mx*100).toFixed(1)}%"></i></div><div class="bv">${sg(r.g)}%<small>${fd(r.kg,2)}</small></div><button class="zm" type="button" data-z="${r.id}" aria-pressed="${r.id===foc}" aria-label="Zoom in on ${r.n.toLowerCase()}" title="Zoom in on ${r.n.toLowerCase()}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M10.5 8v5M8 10.5h5"/></svg></button></div>`).join('');
+ $('sh').textContent=S.wk?`Strength by week ${S.wk}`:'Strength';
+ $('st').tBodies[0].innerHTML=R.ex.map(({x,E,bw,s,rough})=>{const e0=s[0],e=s[S.wk]??s[s.length-1],k=1+(x.r+x.i)/30;
+  const same=e/k-bw*o.w,load=x.w+bw*o.w,reps=Math.max(0,Math.floor(30*(e/Math.max(load,1)-1)-x.i+1e-6));
+  return `<tr><td>${E[0]}<small>${x.s}×${x.r} at ${fl(x.w,bw)}, ${x.i?x.i+' RIR':'to failure'}, ${x.f}×/wk</small></td><td class="nw">${fl(e0-bw*o0.w,bw)} → <span class="up">${fl(e-bw*o.w,bw)}</span><span class="pr">${sg((e/e0-1)*100)}%</span>${rough?'<small>rough: over 10 reps</small>':''}</td><td><span class="nw">${fl(same,bw)}</span><small>for ${x.s}×${x.r}</small></td><td>${reps} reps<small>was ${x.r}</small></td></tr>`}).join('')||'<tr><td colspan="4">Add exercises to your routine to see strength.</td></tr>';
+ chart();
+}
+
+function results(){
+ const o=R.out,e=o[o.length-1],s=o[0],dm=msum(e)-msum(s),df=e.fm-s.fm,P=S.p,mt=Math.round(s.tdee/10)*10,kc=Math.round(R.kc),bal=kc-mt;
+ const span=S.weeks%52===0?`${S.weeks/52} year${S.weeks>52?'s':''}`:`${S.weeks} weeks`;
+ $('hspan').textContent=`In ${span}`;$('hm').textContent=fd(dm);$('hf').textContent=fd(df);
+ $('sub').textContent=`On ${ksep(kc)} kcal a day (${sg(bal,0)} vs. today's maintenance) and ${Math.round(R.sets)} hard sets a week, you'd go from ${fw(s.w)} at ${(s.bf*100).toFixed(1)}% body fat to ${fw(e.w)} at ${(e.bf*100).toFixed(1)}%.`;
+ const bl=dm*.5,bh=dm*1.5,ab=Math.abs(uv(dm))>=.1;
+ $('band').innerHTML=ab?`Muscle: likely <b>${fd(Math.min(bl,bh))} to ${fd(Math.max(bl,bh))}</b>. People respond differently to the same plan, so read ${fd(dm)} as the middle of a range.`:'Muscle: little change either way on this plan.';
+ supRead(span);
+ const L=[],gkg=R.prt/P.w;
+ if(R.Pf<.99)L.push(`Protein is ${gkg.toFixed(1)} g/kg a day; growth levels off near 1.6. Going to ${Math.round(P.w*1.6)} g speeds gains by about ${Math.round((1/R.Pf-1)*100)}%.`);
+ if(R.rec<1)L.push(`!This much training on ${P.sleep<7?'short sleep':'a deficit'} is more than you can recover from, cutting growth ${Math.round((1-R.rec)*100)}%. More sleep or food fixes it; so do fewer sets to failure on heavy compounds.`);
+ if(R.sl<1)L.push(`${P.sleep} hours of sleep slows growth; 7 or more would add about ${Math.round((1/R.sl-1)*100)}%${bal<-200?' and keep more muscle on this cut':''}.`);
+ const minBf=Math.min(...o.map(q=>q.bf))*100,flo=P.sex==='m'?7:15;
+ if(R.floor)L.unshift(`!Body fat bottoms out near ${minBf.toFixed(1)}%, about as lean as a body can get. Fat loss stalls there, your metabolism slows hard and what's left of the deficit comes out of muscle. Shorten the cut or eat more.`);
+ else if(minBf<flo)L.unshift(`!Body fat reaches ${minBf.toFixed(1)}%, stage-lean and hard to sustain; real metabolism and hunger push back harder than modelled and muscle starts to go. Shorten the cut or eat more.`);
+ if(bal<-300)L.push(uv(dm)<=-.3?`A ${ksep(-bal)} kcal daily deficit is costing muscle on this plan: ${fw(-dm)} lost alongside ${fw(Math.max(0,-df))} of fat. A smaller deficit, more protein or a shorter cut keeps more of it.`:`A ${ksep(-bal)} kcal daily deficit slows muscle gain; most of the change will be fat loss.`);
+ else if(bal>.12*mt)L.push(`A ${ksep(bal)} kcal surplus is more than muscle can use; the extra is stored as fat. About +${ksep(Math.round(mt*.075/50)*50)} builds just as fast and stays leaner.`);
+ else if(bal>-100&&bal<.04*mt&&uv(dm)>0)L.push(`At maintenance, muscle builds at about 85% of its best rate. A surplus of about ${ksep(Math.round(mt*.075/50)*50)} kcal gets the rest.`);
+ const lo=MUS.filter(([id])=>R.eff[id]<4).map(m=>m[1].toLowerCase()),hi=MUS.filter(([id])=>R.eff[id]>25).map(m=>m[1].toLowerCase());
+ if(lo.length)L.push(`${lo.length>4?lo.slice(0,4).join(', ')+' and others':lo.join(', ')} get under 4 hard sets a week, so they'll mostly hold steady.`.replace(/^./,c=>c.toUpperCase()));
+ if(hi.length)L.push(`${hi.join(', ')} get over 25 sets a week; more still adds a little, but each extra set does less.`.replace(/^./,c=>c.toUpperCase()));
+ $('lim').innerHTML=L.length?L.slice(0,4).map(t=>t[0]==='!'?`<li class="hz">${t.slice(1)}</li>`:`<li>${t}</li>`).join(''):'<li class="ok">Nothing major is holding this plan back.</li>';
+ $('cht').textContent=`Change from today, ${S.u}`;
+ if(S.pin){const p=S.pin;$('pinl').textContent=`Dashed lines: the pinned plan, ${fd(p.dm)} muscle and ${fd(p.df)} fat over ${p.weeks} weeks. Change the routine or diet to see the difference.`;$('pin').textContent='Clear pin'}
+ else{$('pinl').textContent='';$('pin').textContent='Pin to compare'}
+ for(const b of $('dur').querySelectorAll('button'))b.setAttribute('aria-pressed',+b.dataset.w===S.weeks);
+ if(document.activeElement!==$('weeks'))$('weeks').value=S.weeks;
+ const fail=S.r.filter(x=>x.i===0).reduce((a,x)=>a+x.s*x.f,0);
+ $('rsum').innerHTML=`<b>${Math.round(R.sets)} hard sets a week</b>${fail?`, ${fail} of them to failure`:''}. Fatigue ${Math.round(R.fat)}; about ${Math.round(R.cap)} is comfortable on good sleep and food. `+(R.rec<1?`<span class="warn">Recovery-limited: growth cut ${Math.round((1-R.rec)*100)}%.</span>`:'');
+ $('maint').textContent=`Estimated maintenance today: ${ksep(mt)} kcal a day. You're set to ${sg(bal,0)} kcal.`;
+ for(const b of $('kch').querySelectorAll('button'))b.setAttribute('aria-pressed',bal===+b.dataset.k);
+ $('pk').textContent=(S.u==='lb'?`${(R.prt/(P.w*LB)).toFixed(2)} g per lb of body weight`:`${gkg.toFixed(1)} g per kg of body weight`)+(R.U.pp>0?`, with ${Math.round(R.U.pp)} g from powder`:'');
+ week();
+}
+
+// supplements and habits
+const supfix=u=>{const d=SUP0(),o={...d};if(u&&typeof u==='object')for(const k in d)o[k]=typeof d[k]==='number'?clamp(+u[k]||0,0,k==='pp'?150:k==='dn'?7:2500):!!u[k];return o};
+const GRT={A:'A · strong',B:'B · fair',C:'C · weak',D:'D · very weak'};
+const SUPS=[
+['cre','Creatine monohydrate','3–5 g a day','A','About 5% more work in each session, 1RM up about 4% by week 6, and muscle built about 9% faster until that has added roughly 0.5 kg. It also holds about 1 kg of water inside muscle over the first month: scale weight, not fat. About 1 in 4 people respond little.'],
+['pp','Protein powder','','A','Food, not a booster: it counts only through your daily protein total. The grams you enter are added to your protein, with their calories (about 120 kcal per 25 g).'],
+['caf','Caffeine','3–6 mg per kg, an hour before training','A','About 2% more training volume here. On the day it adds 2–4% to strength, noted on the Strength tab. Strong evidence for a single session, weak for long-term size. Taken late it cuts sleep, which costs more than this gives.'],
+['ba','Beta-alanine','3.2–6.4 g a day','B','Helps hard efforts of 1–4 minutes. Here that is 1% more volume, and only on sets of 15 reps or more. Fair evidence for endurance, very weak for muscle size.'],
+['cit','Citrulline malate','8 g before training','C','Perhaps one more rep on later sets: 1% more volume here. Studies disagree.'],
+['ash','Ashwagandha','300–600 mg a day','C','A few small trials found slightly more strength: 1.5% on your 1RM by week 8 here. Low confidence.'],
+['vitd','Vitamin D','1,000–2,000 IU a day','C','Only matters if you are low. Tick deficient and growth runs 5% slower until you supplement. With normal levels it does nothing.'],
+['o3','Omega-3 fish oil','2–3 g a day','C','No effect on muscle in younger lifters, so none here under 60. From 60 it adds 3% to growth.']];
+const NOPE=[['HMB','A','Well tested and no meaningful effect in people who train and eat enough protein.'],['BCAAs and EAAs','B','Nothing extra once your protein is adequate. Protein already contains them.'],['ZMA','B','No effect on testosterone, strength or size.'],['Testosterone boosters, tribulus','B','Do not raise testosterone or muscle in healthy lifters.'],['Glutamine','B','No effect on muscle or strength.'],['Fat burners, green tea extract, yohimbine','C','At best 0.1–0.2 kg of fat over 12 weeks, too small to show in the projection.'],['Betaine, beetroot and nitrates','C','No reliable effect on size or strength.'],['Carbs right before training','C','No benefit unless you train fasted or for well over an hour.']];
+function supBuild(){const gr=g=>`<span class="gr g${g}">Evidence ${GRT[g]}</span>`,num=(id,l,max,step)=>`<label>${l}<input id="s-${id}" type="number" inputmode="numeric" min="0" max="${max}" step="${step}"></label>`;
+ $('supl').innerHTML=SUPS.map(([k,n,d,g,t])=>`<div class="sup" data-k="${k}">${k==='pp'?'<span></span>':`<label class="ck"><input type="checkbox" id="s-${k}" aria-label="${n}"></label>`}<div><div class="sh"><label class="sn" for="s-${k}">${n}</label>${gr(g)}${d?`<span class="dose">${d}</span>`:''}</div><p>${t}</p>${k==='pp'?`<div class="si">${num('pp','Protein from powder, g a day',150,5)}</div>`:k==='vitd'?'<div class="si"><label class="in"><input type="checkbox" id="s-vdef">A blood test showed I am deficient</label></div>':''}</div></div>`).join('')+
+ `<h3 class="suph">Habits that cost you</h3><div class="sup" data-k="dn"><span></span><div><div class="sh"><label class="sn" for="s-dn">Heavy drinking nights</label>${gr('C')}<span class="dose">about 5 or more drinks in an evening</span></div><p>Each heavy night takes about 15% off that day's growth and adds the calories you enter. This rests on one small lab study, so treat it as a rough guide. The poor sleep that follows is not counted.</p><div class="si">${num('dn','Nights a week',7,1)}${num('dk','Calories from drink per night',2500,50)}</div></div></div>`;
+ $('supn').innerHTML=NOPE.map(([n,g,t])=>`<li><b>${n}</b>${gr(g)}<br>${t}</li>`).join('');$('nbn').textContent=`${NOPE.length} that add nothing worth modelling`}
+function supUI(){const u=S.sup;if(!$('s-cre'))return;
+ for(const k in u){const el=$('s-'+k);if(!el)continue;if(el.type==='checkbox')el.checked=!!u[k];else if(document.activeElement!==el)el.value=u[k]||''}
+ for(const d of $('supl').querySelectorAll('.sup')){const k=d.dataset.k;d.classList.toggle('on',k==='pp'?u.pp>0:k==='dn'?u.dn>0:!!u[k]||(k==='vitd'&&u.vdef))}}
+$('p-supps').addEventListener('input',e=>{const t=e.target;if(!t.id?.startsWith('s-'))return;before(t.type==='checkbox');if(t.type==='checkbox')last=0;
+ const u=S.sup,k=t.id.slice(2);u[k]=t.type==='checkbox'?t.checked:clamp(parseFloat(t.value)||0,0,+t.max);update()});
+function supRead(span){
+ if(!R0){$('supo').textContent='';$('supr').innerHTML=`<p>Nothing ticked yet. Tick what you take to see how much of your ${span} projection comes from it.</p>`;
+  $('stn').textContent='';return}
+ const a=R.out[R.out.length-1],b=R0.out[R0.out.length-1],m=msum(a)-msum(b),f=a.fm-b.fm,w=a.w-b.w;
+ const n=R.ex.length,st=n?R.ex.reduce((q,x,i)=>q+x.s[x.s.length-1]/R0.ex[i].s[R0.ex[i].s.length-1],0)/n*100-100:0;
+ const wn=a.wat>.05?`${fw(a.wat)} of it water held in muscle`:'no water weight';
+ const T=[['Muscle',fd(m,2),'vs. the same plan without','var(--red)'],['Strength',sg(st)+'%','average 1RM across your lifts','var(--chalk)'],['Body weight',fd(w),wn,'var(--chalkm)'],['Fat',fd(f,2),R.U.pp>0||R.U.dn*R.U.dk>0?'mostly from the added calories':Math.abs(uv(f))<.05?'no real change':'knock-on from muscle and water','var(--fat)']];
+ $('supr').innerHTML=`<p>What your ticked supplements and habits change over ${span}, against the same routine and diet without them:</p><div class="stats">${T.map(([x,y,z,c])=>`<div class="stat" style="--a:${c}"><span>${x}</span><b>${y}</b><small>${z}</small></div>`).join('')}</div>`;
+ $('supo').innerHTML=`Supplements and habits account for <b>${fd(m,2)}</b> muscle, <b>${sg(st)}%</b> strength and <b>${fd(w)}</b> body weight of this${a.wat>.05?` (${fw(a.wat)} is creatine water, not fat)`:''}.`;
+ const U=R.U,s=[];if(U.cre)s.push('creatine (+4% by week 6)');if(U.ash)s.push('ashwagandha (+1.5% by week 8)');
+ $('stn').textContent=(s.length?`Includes ${s.join(' and ')}. `:'')+(U.caf?'Caffeine before a session adds roughly 2–4% on the day, on top of these numbers.':'')}
+
+function update(){R=sim(S);R0=supOn(S.sup)?sim(S,1):null;supUI();S.wk=Math.min(S.wk,S.weeks);results();save()}
+function save(){try{localStorage.setItem('gymsim1',JSON.stringify(S))}catch(e){}}
+function before(force){const t=Date.now();if(force||t-last>800){hist.push(JSON.stringify(S));if(hist.length>60)hist.shift()}last=t;$('undo').disabled=false}
+
+// routine editor
+const OPTS=Object.entries(EX).map(([k,v])=>[k,v[0]]);
+const GRP=[['Chest',['chest']],['Back',['back','traps','lowb','rdelt']],['Shoulders',['fdelt','sdelt']],['Arms',['biceps','triceps','fore']],['Legs',['quads','hams','glutes','add','calves']],['Core',['abs']]];
+const gof=e=>{const E=EX[e];if(!E)return 0;let b=null,v=-1;for(const k in E[1])if(E[1][k]>v){v=E[1][k];b=k}return Math.max(0,GRP.findIndex(g=>g[1].includes(b)))};
+function rows(){
+ $('lw').textContent='Load, '+S.u;$('preset').value=S.pre&&PRESETS[S.pre]?S.pre:'';blds();
+ const row=(x,i)=>`<div class="rrow"><select data-i="${i}" data-k="e" aria-label="Exercise ${i+1}">${OPTS.map(([k,n])=>`<option value="${k}"${k===x.e?' selected':''}>${n}</option>`).join('')}</select><input data-i="${i}" data-k="s" type="number" inputmode="numeric" min="1" max="12" value="${x.s}" aria-label="Sets"><input data-i="${i}" data-k="r" type="number" inputmode="numeric" min="1" max="60" value="${x.r}" aria-label="Reps"><select data-i="${i}" data-k="i" aria-label="Reps in reserve">${[0,1,2,3,4,5].map(v=>`<option value="${v}"${v===x.i?' selected':''}>${v?v:'0, fail'}</option>`).join('')}</select><input data-i="${i}" data-k="w" type="number" inputmode="decimal" min="0" step="${S.u==='lb'?5:2.5}" value="${rl(x.w)}" aria-label="Load in ${S.u}"><input data-i="${i}" data-k="f" type="number" inputmode="numeric" min="1" max="7" value="${x.f}" aria-label="Times per week"><button class="del" type="button" data-del="${i}" aria-label="Remove ${EX[x.e]?.[0]||'exercise'}">✕</button></div>`;
+ const all=S.r.map((x,i)=>[x,i,gof(x.e)]);
+ $('rows').innerHTML=GRP.map(([n],g)=>{const it=all.filter(a=>a[2]===g);if(!it.length)return '';
+  return `<h3 class="rg">${n}<small>${it.reduce((a,[x])=>a+x.s*x.f,0)} sets a week</small></h3>`+it.map(([x,i])=>row(x,i)).join('')}).join('');
+}
+function unpre(){S.pre=null;$('preset').value='';if(S.build||bnote){S.build=null;bnote='';blds()}}
+const esc=t=>t.replace(/&/g,'&amp;');
+function blds(){const on=BUILDS[S.build]?S.build:null;
+ $('builds').innerHTML=Object.entries(BUILDS).map(([k,[n,d,t,kc,pr]])=>`<article class="bld${on===k?' on':''}"><h4>${esc(n)}</h4><p>${d}</p><div class="tg">${t.map(x=>`<span>${x}</span>`).join('')}</div><small>Diet: ${kc?sg(kc,0)+' kcal vs. maintenance':'maintenance calories'}, ${pr} g/kg protein</small><button class="btn" type="button" data-b="${k}" aria-pressed="${on===k}">${on===k?'Loaded':'Load build'}</button></article>`).join('');
+ $('bnote').hidden=!bnote;$('bnote').textContent=bnote}
+$('builds').addEventListener('click',e=>{const b=e.target.closest('[data-b]'),B=b&&BUILDS[b.dataset.b];if(!B)return;before(1);last=0;
+ const P=S.p,lf=clamp((P.w/75)**.67*({beg:.75,nov:1,int:1.3,adv:1.55}[P.exp]??1)*(P.sex==='f'?.62:1),.3,3);
+ S.r=B[5].map(x=>({...x,w:x.w?Math.max(2.5,Math.round(x.w*lf/2.5)*2.5):0}));S.pre=null;S.build=b.dataset.b;
+ const mt=Math.round(sim(S).out[0].tdee/10)*10;P.kcal=clamp(mt+B[3],1000,6000);P.prot=clamp(Math.round(P.w*B[4]/5)*5,0,400);
+ bnote=`Loaded ${B[0]}: ${S.r.length} exercises, loads scaled to your body weight and training history. Calories are now ${ksep(P.kcal)} a day (${B[3]?sg(B[3],0)+' vs.':'at'} maintenance) and protein ${P.prot} g. Undo puts your old routine and diet back.`;
+ fill();rows();update();$('builds').querySelector(`[data-b="${S.build}"]`)?.focus()});
+$('rows').addEventListener('input',e=>{const t=e.target,i=+t.dataset.i,k=t.dataset.k;if(!k||!S.r[i])return;
+ const x=S.r[i];before();unpre();
+ if(k==='e'){x.e=t.value;last=0;rows();$('rows').querySelector(`select[data-k=e][data-i="${i}"]`)?.focus()}
+ else{const v=parseFloat(t.value);if(!isFinite(v))return;
+  if(k==='w')x.w=clamp(S.u==='lb'?v/LB:v,0,1000);else if(k==='i')x.i=clamp(Math.round(v),0,5);else x[k]=clamp(Math.round(v),1,k==='r'?60:k==='f'?7:12)}
+ update()});
+// typed values outside the allowed range snap back to what the simulation is using
+$('rows').addEventListener('change',e=>{const t=e.target,x=S.r[+t.dataset.i],k=t.dataset.k;if(!x||t.tagName!=='INPUT')return;t.value=k==='w'?rl(x.w):x[k];
+ if(k!=='w'){const h=t.closest('.rrow');let p=h.previousElementSibling;while(p&&!p.matches('.rg'))p=p.previousElementSibling;if(p){let n=0,q=p.nextElementSibling;while(q&&q.matches('.rrow')){const y=S.r[+q.firstChild.dataset.i];n+=y.s*y.f;q=q.nextElementSibling}p.querySelector('small').textContent=n+' sets a week'}}});
+$('rows').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;before(1);last=0;unpre();const i=+b.dataset.del;S.r.splice(i,1);rows();update();
+ ($('rows').querySelector(`[data-del="${Math.min(i,S.r.length-1)}"]`)||$('add')).focus()});
+$('add').addEventListener('click',()=>{before(1);last=0;unpre();S.r.push(X('curl',3,10,2,20,2));rows();update();$('rows').querySelector(`select[data-k=e][data-i="${S.r.length-1}"]`)?.focus()});
+$('preset').innerHTML+=Object.entries(PRESETS).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('');
+$('preset').addEventListener('change',e=>{const p=PRESETS[e.target.value];if(!p)return;before(1);last=0;S.r=p[1].map(x=>({...x}));S.pre=e.target.value;S.build=null;bnote='';rows();update()});
+$('undo').addEventListener('click',()=>{const j=hist.pop();if(!j)return;const t=S.tab;S=JSON.parse(j);S.sup=supfix(S.sup);S.tab=t;last=0;bnote='';$('undo').disabled=!hist.length;fill();rows();update();pose()});
+
+// profile form
+function fill(){
+ const P=S.p;$('sex'+P.sex).checked=true;$('u'+S.u).checked=true;
+ $('age').value=P.age;$('hcm').value=Math.round(P.h);const ti=P.h/2.54;$('hft').value=Math.floor(ti/12);$('hin').value=Math.round(ti%12*10)/10;
+ $('hc').hidden=S.u!=='kg';$('hi').hidden=S.u==='kg';
+ $('wt').value=Math.round(uv(P.w)*10)/10;$('bf').value=P.bf;$('exp').value=P.exp;$('gen').value=P.gen;$('act').value=P.act;
+ $('kcal').value=P.kcal;$('prot').value=P.prot;$('sleep').value=P.sleep;
+ for(const s of document.querySelectorAll('.uw'))s.textContent=S.u;
+}
+const num=(id,d,a,b)=>{const v=parseFloat($(id).value);return isFinite(v)?clamp(v,a,b):d};
+$('youf').addEventListener('submit',e=>e.preventDefault());
+$('youf').addEventListener('input',e=>{const t=e.target,P=S.p;before();
+ if(t.type==='radio'||t.tagName==='SELECT')last=0;
+ if(t.name==='units'){S.u=t.value;fill();rows();update();return}
+ if(t.name==='sex')P.sex=t.value;
+ P.age=num('age',P.age,14,80);
+ if(t.id==='hcm')P.h=num('hcm',P.h,130,220);
+ if(t.id==='hft'||t.id==='hin')P.h=clamp((num('hft',5,3,7)*12+num('hin',0,0,11.99))*2.54,130,220);
+ if(t.id==='wt')P.w=clamp(num('wt',uv(P.w),1,600)/(S.u==='lb'?LB:1),35,250);
+ P.bf=num('bf',P.bf,4,50);P.exp=$('exp').value;P.gen=$('gen').value;P.act=$('act').value;
+ P.kcal=num('kcal',P.kcal,1000,6000);P.prot=num('prot',P.prot,0,400);P.sleep=num('sleep',P.sleep,4,11);
+ update()});
+$('kch').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b)return;before(1);last=0;
+ S.p.kcal=Math.round(R.out[0].tdee/10)*10+(+b.dataset.k);$('kcal').value=S.p.kcal;update()});
+
+// timeline
+$('wk').addEventListener('input',e=>{S.wk=+e.target.value;week();save()});
+function stop(){clearInterval(tm);tm=null;$('play').textContent='Play'}
+$('play').addEventListener('click',()=>{if(tm){stop();return}if(S.wk>=S.weeks)S.wk=0;$('play').textContent='Pause';
+ tm=setInterval(()=>{S.wk=Math.min(S.weeks,S.wk+1);week();if(S.wk>=S.weeks){stop();save()}},Math.max(45,2600/S.weeks))});
+$('dur').addEventListener('click',e=>{const b=e.target.closest('[data-w]');if(!b)return;stop();S.weeks=+b.dataset.w;S.wk=S.weeks;update()});
+$('weeks').addEventListener('change',e=>{const v=parseInt(e.target.value,10);if(!isFinite(v))return;stop();S.weeks=clamp(v,4,260);S.wk=S.weeks;e.target.value=S.weeks;update()});
+$('pin').addEventListener('click',()=>{if(S.pin)S.pin=null;else{const o=R.out,b=o[0],e=o[o.length-1];
+ S.pin={weeks:S.weeks,dm:msum(e)-msum(b),df:e.fm-b.fm,s:o.map(q=>({wk:q.wk,w:+(q.w-b.w).toFixed(3),m:+(msum(q)-msum(b)).toFixed(3),f:+(q.fm-b.fm).toFixed(3)}))}}
+ results();save()});
+const ro=new ResizeObserver(()=>{if(R&&$('chart').clientWidth)chart()});ro.observe($('chart'));
+
+// body view buttons
+$('vbar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.id==='heat'){heat=!heat;b.setAttribute('aria-pressed',heat);V3?.setHeat(heat);capt();if(R)week();return}
+ V3?.view(+b.dataset.v);for(const q of $('vbar').querySelectorAll('[data-v]'))q.setAttribute('aria-pressed',q===b)});
+$('stage').addEventListener('pointerdown',()=>{for(const q of $('vbar').querySelectorAll('[data-v]'))q.setAttribute('aria-pressed',false)});
+// poses and muscle zoom
+const P3=()=>window.GymBody3D?.POSES||[],BP=()=>window.GymBody3D?.BEST_POSE||{},poseOk=id=>P3().some(q=>q.id===id);
+function pose(){const cur=foc&&poseOk(fpose)?fpose:poseOk(S.pose)?S.pose:'relaxed';V3?.setPose?.(cur);
+ for(const b of $('pbar').querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.p===cur)}
+function zoom(id,scroll){if(id&&!MI[id])return;foc=id||null;fpose=foc?BP()[foc]||S.pose:null;
+ document.documentElement.classList.toggle('foc',!!foc);$('fcard').hidden=!foc;$('zsel').value=foc||'';
+ for(const i of ['zprev','znext','zexit'])$(i).hidden=!foc;
+ if(foc)for(const q of $('vbar').querySelectorAll('[data-v]'))q.setAttribute('aria-pressed',false);
+ V3?.focus?.(foc);pose();if(R)week();
+ if(foc&&scroll&&matchMedia('(max-width:719px)').matches)$('stage').scrollIntoView({block:'start',behavior:'smooth'})}
+const step=d=>{const i=MUS.findIndex(m=>m[0]===foc);zoom(MUS[(i+d+MUS.length)%MUS.length][0])};
+$('zsel').innerHTML+=MUS.map(([id,n])=>`<option value="${id}">${n}</option>`).join('');
+$('zsel').addEventListener('change',e=>zoom(e.target.value));
+$('zprev').addEventListener('click',()=>step(-1));$('znext').addEventListener('click',()=>step(1));
+$('zexit').addEventListener('click',()=>{zoom(null);$('zsel').focus()});
+$('bars').addEventListener('click',e=>{const r=e.target.closest('[data-z]');if(r)zoom(r.dataset.z===foc?null:r.dataset.z,true)});
+$('pbar').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(!b)return;S.pose=b.dataset.p;if(foc)fpose=S.pose;pose();save()});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&foc)zoom(null)});
+function capt(){const h=(V3?'Hover or tap a muscle for its number':'Hover a muscle for its number')+(V3?.focus?', click it to zoom in.':'.');
+ $('cap').textContent=(V3?'Drag to turn. ':'')+(heat?'Redder and bigger means more growth; blue means shrinking. ':'Growth colours are off, so size alone shows the change. ')+h}
+function tfade(){const t=$('tabs');t.classList.toggle('more',t.scrollWidth-t.clientWidth-t.scrollLeft>6)}
+$('tabs').addEventListener('scroll',tfade,{passive:true});new ResizeObserver(tfade).observe($('tabs'));
+
+// tabs, routed on the hash
+const TABS=['overview','muscles','strength','routine','you','supps','science'];
+function tab(id,focus){
+ if(!TABS.includes(id))id='overview';if(S)S.tab=id;
+ for(const t of TABS){const b=$('t-'+t),on=t===id;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;$('p-'+t).hidden=!on}
+ if(location.hash.slice(1)!==id)try{location.hash=id}catch(e){}
+ if(id==='overview'&&R)chart();
+ const b=$('t-'+id);if(focus)b.focus();const T=$('tabs');T.scrollLeft=clamp(b.offsetLeft-(T.clientWidth-b.offsetWidth)/2,0,T.scrollWidth);tfade();if(S)save()}
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('.tab');if(b)tab(b.id.slice(2))});
+$('tabs').addEventListener('keydown',e=>{const i=TABS.indexOf(S.tab),n=TABS.length,k=e.key;
+ const j=k==='ArrowRight'?(i+1)%n:k==='ArrowLeft'?(i+n-1)%n:k==='Home'?0:k==='End'?n-1:-1;if(j<0)return;e.preventDefault();tab(TABS[j],true)});
+addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TABS.includes(h)&&h!==S.tab)tab(h)});
+
+const ok=s=>s&&s.p&&Array.isArray(s.r)&&s.weeks>0&&['kg','lb'].includes(s.u);
+function start(d){let s=d&&d.S;if(!ok(s)){try{s=JSON.parse(localStorage.getItem('gymsim1'))}catch(e){s=null}}
+ S=ok(s)?s:DEF();S.sup=supfix(S.sup);
+ try{V3=window.GymBody3D?window.GymBody3D.create({stage:$('stage'),tip:$('tip'),label:(id,p)=>`${MI[id]?MI[id][1]:id} ${sg(p)}%`,onPick:id=>zoom(id),onFail:()=>{V3=null;document.documentElement.classList.remove('has3d');$('pbar').hidden=true;capt();update()}})||null:null}catch(e){V3=null}
+ document.documentElement.classList.toggle('has3d',!!V3);
+ if(V3?.setPose&&P3().length){$('pbar').innerHTML=P3().map(q=>`<button type="button" data-p="${q.id}">${esc(q.name)}</button>`).join('');$('pbar').hidden=false}
+ if(!poseOk(S.pose))S.pose='relaxed';
+ capt();pose();
+ const h=location.hash.slice(1);supBuild();fill();rows();update();tab(TABS.includes(h)?h:S.tab)}
+window.claude?.hot?.snapshot?.(()=>({S}));
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
+</body>
+</html>
