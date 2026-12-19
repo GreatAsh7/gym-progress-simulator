@@ -459,7 +459,7 @@ input:hover,select:hover{border-color:#5a6068}
 
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <script src="three.min.js"></script>
-<script src="body3d.js"></script>
+<script src="body3d-3.js"></script>
 <script>
 {
 const LB=2.20462,$=i=>document.getElementById(i),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -903,6 +903,6 @@ window.claude?.hot?.snapshot?.(()=>({S}));
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 }
 </script>
-<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));if('serviceWorker' in navigator){let had=!!navigator.serviceWorker.controller,done=0;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!done){done=1;location.reload()}had=true})}</script>
 </body>
 </html>
