@@ -7,6 +7,7 @@
   'use strict';
   const T = window.THREE;
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const M_OVER = .3;   // how far past the most muscular shape a flexed muscle may go
   const lin = c => { c /= 255; return c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4); };
   const b64 = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
   const pre = () => window.__GYMBODY;
@@ -15,11 +16,11 @@
   // The mesh has two artist-made axes: muscle (0 soft, .5 average, 1 athletic and defined) and weight
   // (0 gaunt, .5 average, 1 heavy). Heavy + muscular is a big lifter, heavy + soft is obese.
   // Fat sets a base weight for the whole body; muscle progress adds bulk and definition where it was trained.
-  const WFAT = { m: [[.04, -.12], [.08, .1], [.12, .38], [.15, .55], [.18, .7], [.22, .9], [.27, 1.15], [.33, 1.45], [.40, 1.75], [.50, 2]], f: [[.11, -.12], [.15, .1], [.19, .38], [.22, .55], [.25, .7], [.29, .9], [.34, 1.15], [.40, 1.45], [.47, 1.75], [.57, 2]] };
+  const WFAT = { m: [[0.04, 0.00], [0.08, 0.15], [0.12, 0.38], [0.16, 0.62], [0.20, 0.84], [0.25, 1.00], [0.30, 1.12], [0.35, 1.22], [0.40, 1.32], [0.50, 1.50]], f: [[0.11, 0.00], [0.15, 0.15], [0.19, 0.38], [0.23, 0.62], [0.27, 0.84], [0.32, 1.00], [0.37, 1.12], [0.42, 1.22], [0.47, 1.32], [0.57, 1.50]] };
   const pw = (tab, x) => { if (x <= tab[0][0]) return tab[0][1]; for (let i = 1; i < tab.length; i++) if (x <= tab[i][0]) { const [x0, y0] = tab[i - 1], [x1, y1] = tab[i]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0); } return tab[tab.length - 1][1]; };
   // m = m0 + m1 * progress; trained muscle also adds local bulk on the weight axis (little on the waist, so a lean lifter keeps a tight midsection)
-  const TUNES = { m: { m0: .15, m1: .95, mMax: 1.12, bulk: .75, rest: .45 }, f: { m0: .12, m1: .68, mMax: .85, bulk: .5, rest: .3 } };
-  const BULK = { abs: 0, lowb: .4, traps: .55, glutes: .8 }, W_MIN = -.3, W_MAX = 2;
+  const TUNES = { m: { m0: .15, m1: .9, mMax: 1.05, bulk: .55, rest: .35 }, f: { m0: .12, m1: .86, mMax: 1, bulk: .6, rest: .3 } };
+  const BULK = { abs: 0, lowb: .4, traps: .55, glutes: 1.2, chest: .7 }, W_MIN = 0, W_MAX = 2;
   const ease = p => Math.pow(clamp(p, 0, 1.05), .7);   // early gains show most
 
   const POSES = [{ id: 'relaxed', name: 'Relaxed' }, { id: 'biceps', name: 'Double biceps' }, { id: 'lats', name: 'Lat spread' }, { id: 'abs', name: 'Abs & thighs' }];
@@ -60,12 +61,47 @@
     const bins = {}, wanted = {};
     const RED = [lin(226), lin(38), lin(38)], BLUE = [lin(58), lin(120), lin(224)];
 
+    // One step of Loop subdivision as a fixed stencil: every drawn vertex is a weighted mix of computed vertices.
+    function subdivide(n, groups) {
+      const seen = new Set(), E = new Map(), ea = [], eb = [], opp = [];
+      const edge = (a, b, c) => { const k = a < b ? a * n + b : b * n + a; let e = E.get(k); if (e === undefined) { e = ea.length; E.set(k, e); ea.push(Math.min(a, b)); eb.push(Math.max(a, b)); opp.push([]); } if (c >= 0) opp[e].push(c); return e; };
+      for (const g of groups) for (let i = 0; i < g.length; i += 3) {
+        const a = g[i], b = g[i + 1], c = g[i + 2], t = [a, b, c].sort((x, y) => x - y), key = t[0] + '_' + t[1] + '_' + t[2];
+        if (seen.has(key)) continue; seen.add(key);   // the top reuses skin faces: count each face once
+        edge(a, b, c); edge(b, c, a); edge(c, a, b);
+      }
+      const ne = ea.length, N = n + ne, nb = Array.from({ length: n }, () => []), bd = Array.from({ length: n }, () => []);
+      for (let e = 0; e < ne; e++) { nb[ea[e]].push(eb[e]); nb[eb[e]].push(ea[e]); if (opp[e].length !== 2) { bd[ea[e]].push(eb[e]); bd[eb[e]].push(ea[e]); } }
+      const st = new Uint32Array(N + 1), si = [], sw = [];
+      for (let v = 0; v < n; v++) {
+        st[v] = si.length;
+        if (bd[v].length) { if (bd[v].length === 2) { si.push(v, bd[v][0], bd[v][1]); sw.push(.75, .125, .125); } else { si.push(v); sw.push(1); } }
+        else { const k = nb[v].length; if (!k) { si.push(v); sw.push(1); continue; } const be = k === 3 ? 3 / 16 : 3 / (8 * k); si.push(v); sw.push(1 - k * be); for (const u of nb[v]) { si.push(u); sw.push(be); } }
+      }
+      for (let e = 0; e < ne; e++) {
+        st[n + e] = si.length;
+        if (opp[e].length === 2) { si.push(ea[e], eb[e], opp[e][0], opp[e][1]); sw.push(.375, .375, .125, .125); } else { si.push(ea[e], eb[e]); sw.push(.5, .5); }
+      }
+      st[N] = si.length;
+      let tot = 0; for (const g of groups) tot += g.length; const index = new Uint32Array(tot * 4); let o = 0;
+      const groupsN = groups.map(g => {
+        for (let i = 0; i < g.length; i += 3) {
+          const a = g[i], b = g[i + 1], c = g[i + 2], ab = n + edge(a, b, -1), bc = n + edge(b, c, -1), ca = n + edge(c, a, -1);
+          index.set([a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca], o); o += 12;
+        }
+        return g.length * 4;
+      });
+      return { N, index, groups: groupsN, st, si: Uint32Array.from(si), sw: Float32Array.from(sw), ea: Uint32Array.from(ea), eb: Uint32Array.from(eb) };
+    }
     function build() {
       const n = meta.n, geo = new T.BufferGeometry();
       const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
-      geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setAttribute('color', new T.BufferAttribute(col, 3));
-      geo.setIndex(meta.skin.concat(meta.shorts, meta.top));
-      geo.addGroup(0, meta.skin.length, 0); geo.addGroup(meta.skin.length, meta.shorts.length, 1); geo.addGroup(meta.skin.length + meta.shorts.length, meta.top.length, 2);
+      // The mesh is drawn one Loop-subdivision step finer than it is computed, so close-ups are smooth instead of faceted.
+      const sub = subdivide(n, [meta.skin, meta.shorts, meta.top]), N = sub.N;
+      const gp = new Float32Array(N * 3), gc = new Float32Array(N * 3);
+      geo.setAttribute('position', new T.BufferAttribute(gp, 3)); geo.setAttribute('color', new T.BufferAttribute(gc, 3));
+      geo.setIndex(new T.BufferAttribute(sub.index, 1));
+      { let o = 0; sub.groups.forEach((c, k) => { geo.addGroup(o, c, k); o += c; }); }
       const skinM = new T.MeshStandardMaterial({ vertexColors: true, roughness: .58, metalness: 0 });
       const clothM = new T.MeshStandardMaterial({ vertexColors: true, roughness: .9, metalness: 0, side: T.DoubleSide });
       const trim = off => sh => {   // cut the hem and waistband as clean lines instead of along mesh faces
@@ -74,7 +110,8 @@
       };
       clothM.onBeforeCompile = trim('0.003');
       const topM = new T.MeshStandardMaterial({ color: 0x2a2d33, roughness: .8, metalness: 0 }); topM.onBeforeCompile = trim('0.006');
-      const cut = new Float32Array(n); for (let i = 0; i < n; i++) cut[i] = meta.cut[i];
+      const cut = new Float32Array(N); for (let i = 0; i < n; i++) cut[i] = meta.cut[i];
+      for (let e = 0; e < sub.ea.length; e++) cut[n + e] = (meta.cut[sub.ea[e]] + meta.cut[sub.eb[e]]) / 2;
       geo.setAttribute('cut', new T.BufferAttribute(cut, 1));
       const mesh = new T.Mesh(geo, [skinM, clothM, topM]); mesh.castShadow = mesh.receiveShadow = true; fig.add(mesh);
       const tint = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) tint[i] = lin(meta.tint[i]);
@@ -93,7 +130,8 @@
       const et = new T.CanvasTexture(cv); et.encoding = T.sRGBEncoding;
       const eyeM = new T.MeshStandardMaterial({ map: et, roughness: .25 }), eyeG = new T.SphereGeometry(1, 24, 16);
       const eyes = [new T.Mesh(eyeG, eyeM), new T.Mesh(eyeG, eyeM)]; eyes.forEach(e => fig.add(e));
-      body = { n, geo, pos, col, tint, ids, dom, dw, mesh, eyes, topM, mv: new Float32Array(n), acc: new Float32Array(n), fl: new Float32Array(n), vm: new Float32Array(n * 12), vmA: new Float32Array(n * 12), vmB: new Float32Array(n * 12), bk: new Float32Array(n), cav: new Float32Array(n), ed, dg };
+      body = { n, N, sub, pt: (() => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = meta.paint[i] / 255; for (const v of meta.shorts) a[v] = Math.max(a[v], .75); return a; })(),   // growth colours also show on the shorts, or glute growth would be invisible
+        aw: (() => { const a = new Float32Array(n), m = meta.masks.abs; if (m) for (let j = 0; j < m.ix.length; j++) a[m.ix[j]] = m.w[j] / 255; return a; })(), gp, gc, geo, pos, col, tint, ids, dom, dw, mesh, eyes, topM, mv: new Float32Array(n), acc: new Float32Array(n), fl: new Float32Array(n), vm: new Float32Array(n * 12), vmA: new Float32Array(n * 12), vmB: new Float32Array(n * 12), bk: new Float32Array(n), cav: new Float32Array(n), ed, dg };
     }
 
     function update() {
@@ -117,35 +155,55 @@
       const P = id => ease(frame.prog && frame.prog[id] != null ? frame.prog[id] : .2);
       const TUNE = window.__TUNE || TUNES[sex], bk = body.bk;
       const leanK = 1 - clamp((frame.bf - (sex === 'f' ? .17 : .1)) / .06, 0, 1);   // a lean waist pulls in and shows its lines
+      const wf = frame.w != null ? frame.w : pw(WFAT[sex], frame.bf), LV = { min: 0, average: 1, max: 2 }, N3 = n * 3;
+      const keep = Math.max(0, .38 - wf) * 1;   // a very lean body keeps the size of its trained muscles (the weight axis is also the size axis)
+      // Fat covers muscle: the more fat, the less of the muscle's surface shape shows. Its size still counts: what is hidden
+      // is added back as bulk, so a heavy lifter is thicker than a heavy non-lifter. The stomach is covered first.
+      const fo = sex === 'f' ? .07 : 0, cv = clamp((frame.bf - fo - .13) / .27, 0, 1), show = 1 - .85 * cv * cv * (3 - 2 * cv);
+      const ca = clamp((frame.bf - fo - .09) / .1, 0, 1), showAbs = 1 - .9 * ca * ca * (3 - 2 * ca);
+      const shred = clamp((.1 + fo - frame.bf) / .05, 0, 1) * .14;   // under ~10% the separations get deeper
       let pg = 0; for (const id of ids) pg += P(id); pg /= ids.length || 1;
-      mv.fill(pg); acc.fill(0); bk.fill(pg * TUNE.rest); fl.fill(0);
+      const aw = body.aw; mv.fill(pg); acc.fill(0); bk.fill(pg * TUNE.rest); fl.fill(0);
       for (const id of ids) {
-        const m = meta.masks[id], d = P(id) - pg, db = P(id) * TUNE.bulk * (BULK[id] != null ? BULK[id] : 1) - pg * TUNE.rest - (id === 'abs' ? .28 * leanK : 0);
+        const m = meta.masks[id], d = P(id) - pg, db = P(id) * TUNE.bulk * (BULK[id] != null ? BULK[id] : 1) - pg * TUNE.rest - (id === 'abs' ? .28 * leanK * (.35 + .65 * P(id)) : -P(id) * (keep + (1 - show) * .8));
         const p = ((frame.ratio && frame.ratio[id]) || 1) * 100 - 100, t = p >= 0 ? Math.min(1, p / 25) : -Math.min(1, -p / 8);
         const fx = ((flexA[id] || 0) * (1 - pt_) + (FB[id] || 0) * pt_) * (.45 + .55 * P(id));
-        for (let j = 0; j < m.ix.length; j++) { const v = m.ix[j], w = m.w[j] / 255; mv[v] += w * d; bk[v] += w * db; acc[v] += w * t; fl[v] += w * fx; }
+        for (let j = 0; j < m.ix.length; j++) { const v = m.ix[j], w = m.w[j] / 255; mv[v] += w * d; bk[v] += w * (db + fx * .8); acc[v] += w * t; fl[v] += w * fx; }
       }
-      const wf = frame.w != null ? frame.w : pw(WFAT[sex], frame.bf), LV = { min: 0, average: 1, max: 2 }, N3 = n * 3;
       const off = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; meta.grid.forEach(([a, b], k) => { off[LV[a]][LV[b]] = (k + 1) * N3; });
-      const cm = [0, 0, 0], cw = [0, 0, 0];
+      // Blend the 3x3 shape grid. Inside the grid this is plain bilinear blending. Outside it each axis is
+      // continued on its own (no muscle x weight cross term, which is what made big-and-heavy bodies explode),
+      // and the further one axis is pushed the less the other may be.
+      const cm = [0, 0, 0], cw = [0, 0, 0], C = [0, 0, 0, 0, 0, 0, 0, 0, 0];
       for (let v = 0; v < n; v++) {
-        const pv = mv[v], m = Math.min(TUNE.mMax, TUNE.m0 + TUNE.m1 * pv) + fl[v], w = clamp(wf + bk[v], W_MIN, W_MAX), i = 3 * v;
+        const pv = mv[v], i = 3 * v;
+        let m = TUNE.m0 + (Math.min(TUNE.mMax - TUNE.m0, TUNE.m1 * pv) * (1 + shred) + fl[v]) * (show + (showAbs * show - show) * aw[v]), w = clamp(wf + bk[v], W_MIN, W_MAX);
+        let em = Math.min(M_OVER, Math.max(0, m - 1)), ew = w > 1 ? w - 1 : w < 0 ? w : 0;
+        if (ew > 0) { em *= 1 - Math.min(1, ew / .6) * .7; ew = Math.min(ew, 1 - clamp((m - .4) / .55, 0, 1)); }   // heavy and still defined: stay near the big-lifter corner
+        m = clamp(m, 0, 1); w = clamp(w, 0, 1);
         if (m < .5) { cm[0] = 1 - 2 * m; cm[1] = 2 * m; cm[2] = 0; } else { cm[0] = 0; cm[1] = 2 - 2 * m; cm[2] = 2 * m - 1; }
         if (w < .5) { cw[0] = 1 - 2 * w; cw[1] = 2 * w; cw[2] = 0; } else { cw[0] = 0; cw[1] = 2 - 2 * w; cw[2] = 2 * w - 1; }
+        for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) C[a * 3 + b] = cm[a] * cw[b];
+        if (em) for (let b = 0; b < 3; b++) { C[6 + b] += 2 * em * cw[b]; C[3 + b] -= 2 * em * cw[b]; }
+        if (ew > 0) for (let a = 0; a < 3; a++) { C[a * 3 + 2] += 2 * ew * cm[a]; C[a * 3 + 1] -= 2 * ew * cm[a]; }
+        else if (ew < 0) for (let a = 0; a < 3; a++) { C[a * 3 + 1] += 2 * ew * cm[a]; C[a * 3] -= 2 * ew * cm[a]; }
         let x = bin[i], y = bin[i + 1], z = bin[i + 2];
-        for (let a = 0; a < 3; a++) { if (cm[a] === 0) continue; for (let b = 0; b < 3; b++) { const cc = cm[a] * cw[b], o = off[a][b] + i; if (cc !== 0 && o !== i) { x += cc * bin[o]; y += cc * bin[o + 1]; z += cc * bin[o + 2]; } } }
+        for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) { const cc = C[a * 3 + b], o = off[a][b] + i; if (cc !== 0 && o !== i) { x += cc * bin[o]; y += cc * bin[o + 1]; z += cc * bin[o + 2]; } }
         x *= q; y *= q; z *= q; const o = v * 12;
         pos[i] = vm[o] * x + vm[o + 1] * y + vm[o + 2] * z + vm[o + 3]; pos[i + 1] = vm[o + 4] * x + vm[o + 5] * y + vm[o + 6] * z + vm[o + 7]; pos[i + 2] = vm[o + 8] * x + vm[o + 9] * y + vm[o + 10] * z + vm[o + 11];
       }
+      { const S = body.sub, gp = body.gp, st = S.st, si = S.si, sw = S.sw, N = body.N;
+        for (let v = 0; v < N; v++) { let x = 0, y = 0, z = 0; for (let k = st[v], e = st[v + 1]; k < e; k++) { const i = 3 * si[k], w = sw[k]; x += w * pos[i]; y += w * pos[i + 1]; z += w * pos[i + 2]; } const o = 3 * v; gp[o] = x; gp[o + 1] = y; gp[o + 2] = z; } }
       geo.computeVertexNormals();
       // darken creases and lift ridges a little, so muscle definition and folds read without textures
       const nr = geo.attributes.normal.array, cav = body.cav, ed = body.ed; cav.fill(0);
       for (let e = 0; e < ed.length; e += 2) { const a = 3 * ed[e], b = 3 * ed[e + 1], dx = pos[b] - pos[a], dy = pos[b + 1] - pos[a + 1], dz = pos[b + 2] - pos[a + 2], l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1; cav[ed[e]] += (dx * nr[a] + dy * nr[a + 1] + dz * nr[a + 2]) / l; cav[ed[e + 1]] -= (dx * nr[b] + dy * nr[b + 1] + dz * nr[b + 2]) / l; }
       for (let v = 0; v < n; v++) {
         const i = 3 * v, c = cav[v] * body.dg[v], sh = 1 - clamp(c * 1.5, -.1, .3);
-        const al = heat ? Math.min(1, Math.abs(acc[v])) * .6 * meta.paint[v] / 255 : 0, hc = acc[v] >= 0 ? RED : BLUE;
+        const al = heat ? Math.min(1, Math.abs(acc[v])) * .6 * body.pt[v] : 0, hc = acc[v] >= 0 ? RED : BLUE;
         col[i] = (tint[i] + (hc[0] - tint[i]) * al) * sh; col[i + 1] = (tint[i + 1] + (hc[1] - tint[i + 1]) * al) * (sh - (1 - sh) * .25); col[i + 2] = (tint[i + 2] + (hc[2] - tint[i + 2]) * al) * (sh - (1 - sh) * .35);
       }
+      { const S = body.sub, gc = body.gc, ea = S.ea, eb = S.eb; gc.set(col); for (let e = 0, o = n * 3; e < ea.length; e++, o += 3) { const a = 3 * ea[e], b = 3 * eb[e]; gc[o] = (col[a] + col[b]) / 2; gc[o + 1] = (col[a + 1] + col[b + 1]) / 2; gc[o + 2] = (col[a + 2] + col[b + 2]) / 2; } }
       // keep the feet on the platform as the shape changes
       let lo = 1e9; for (let i = 1; i < n * 3; i += 3) if (pos[i] < lo) lo = pos[i];
       const s = clamp((frame.heightCm || 178) / 100 / sx.height, .8, 1.25);
@@ -181,7 +239,7 @@
       if (!c) return home();
       const s = body.s, k = Math.tan(cam.fov * Math.PI / 360), hw = (x1 - x0) / 2 * s + .07, hh = (y1 - y0) / 2 * s + .07;
       camGoal.x = (x0 + x1) / 2 * s; camGoal.y = ((y0 + y1) / 2 - body.lo) * s; camGoal.z = (z0 + z1) / 2 * s;
-      camGoal.d = Math.max(hh / k, hw / k / cam.aspect) * 1.9 + .3; camGoal.lift = .03;
+      camGoal.d = Math.max(hh / k, hw / k / cam.aspect) * 1.4 + .25; camGoal.lift = .03;
     }
     function draw() {
       fig.rotation.y = rot;
@@ -193,7 +251,7 @@
       if (!body || !frame) return null;
       const b = stage.getBoundingClientRect(); pt.set((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1); ray.setFromCamera(pt, cam);
       const h = ray.intersectObject(body.mesh, false)[0]; let id = null;
-      if (h) { let bw = 0; for (const v of [h.face.a, h.face.b, h.face.c]) if (body.dw[v] > bw) { bw = body.dw[v]; id = body.ids[body.dom[v]]; } if (bw < 70) id = null; }
+      if (h) { let bw = 0; for (let v of [h.face.a, h.face.b, h.face.c]) { if (v >= body.n) v = body.sub.ea[v - body.n]; if (body.dw[v] > bw) { bw = body.dw[v]; id = body.ids[body.dom[v]]; } } if (bw < 70) id = null; }
       return id;
     }
     function hover(e) {
@@ -234,6 +292,7 @@
         if (focusId) { if (body) aimAt(focusId); turn(BACK_VIEW[focusId] ? Math.PI : (ONE_SIDE[focusId] ? -.35 : 0)); } else home();
         if (still) { Object.assign(camNow, camGoal); draw(); }
       },
+      _snap(v) { poseT = 1; if (v != null) { rot = v; tgt = null; } else if (tgt !== null) { rot = tgt; tgt = null; } update(); Object.assign(camNow, camGoal); draw(); return rd.domElement.toDataURL('image/jpeg', .8); },   // test hook: settle everything and grab the frame
       resize
     };
   }
