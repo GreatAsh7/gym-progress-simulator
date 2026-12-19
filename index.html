@@ -405,6 +405,7 @@ input:hover,select:hover{border-color:#5a6068}
      <label>Calories a day<input id="kcal" type="number" inputmode="numeric" step="50" min="1000" max="6000"></label>
      <label>Protein, g a day<input id="prot" type="number" inputmode="numeric" step="5" min="0" max="400"><small id="pk"></small></label>
      <label class="w2">Sleep, hours<input id="sleep" type="number" inputmode="decimal" step="0.5" min="4" max="11"></label>
+     <label class="w2">Stop gaining fat at body fat, % (0 = no limit)<input id="capbf" type="number" inputmode="decimal" step="1" min="0" max="60"></label>
     </div>
     <div class="card">
      <p id="maint"></p>
@@ -432,6 +433,7 @@ input:hover,select:hover{border-color:#5a6068}
     <p><b>Calories</b>Muscle gain falls in a straight line to zero at about a 500 kcal daily deficit (Murphy &amp; Koehler, 2022); newer lifters and people with more body fat are given until about 750. Maintenance gives 85% of the best rate, a surplus of 5–10% gives all of it, and anything beyond that is stored as fat (Helms et al., 2023). Fat is costed at 9,400 kcal per kg and lean tissue at 1,800 (Hall, 2008).</p>
     <p><b>Protein</b>Growth is 80% of its best at 0.8 g per kg of body weight, full at 1.6 and at most 3% better by 2.2 (Morton et al., 2018; the true plateau could sit anywhere from 1.0 to 2.2). In a deficit, protein up to about 2.3 g per kg of lean mass protects muscle (Helms et al., 2014).</p>
     <p><b>Cutting</b>How much of a loss comes from lean tissue follows Forbes's rule: the leaner you are, the more (Hall, 2007). Lifting and high protein each halve that share, tuned so that losing up to about 0.7% of body weight a week roughly holds lean mass (Garthe et al., 2011). Fat can only be burned so fast, about 69 kcal per kg of fat a day (Alpert, 2005), and metabolism slows by up to 10–15% in a long cut (Trexler et al., 2014). Near essential fat, about 5% for men and 12% for women, loss stalls.</p>
+    <p><b>Hard limits</b>Lean mass cannot pass the natural ceiling for your height (a fat-free mass index of about 25 for men, 21.5 for women; Kouri et al., 1995, with the women's figure an estimate). Body fat stops rising at the limit you set under You &amp; diet (22% for men and 30% for women unless you change it): from there the projection assumes you eat at maintenance, as someone who stops bulking would. Set it to 0 to see what the same calories do if you never adjust. Eating over maintenance also raises what you burn, through digestion and extra movement, by about 40% of the surplus; that share is an estimate.</p>
     <p><b>Sleep and age</b>Growth runs at 100% on 7 hours or more, 85% on 6 and 70% on 5; short sleep in a deficit also shifts loss from fat to lean (Nedeltcheva et al., 2010, a small two-week study; Lamon et al., 2021). Age takes nothing off until 40, then 1% a year down to 70% of the best rate. The age curve is thin evidence.</p>
     <p><b>Strength</b>One-rep max comes from load, reps and reps in reserve (Epley), which is good to about 3% up to 10 reps and rough above that. It then grows with the muscles each lift uses plus early skill gains: up to about 30% for a new lifter in the first 12 weeks, far less with experience, and more from heavy low-rep work (Hubal et al., 2005). Training short of failure costs strength nothing (Robinson et al., 2024).</p>
     <p><b>Supplements</b>Creatine is the only one with a real effect on size and strength (Burke et al., 2023); its 0.5 kg cap on extra muscle is our inference, and its water weight is tracked apart from muscle and fat. Caffeine is solid for a single session (Grgic et al., 2018), not for long-term growth. HMB is solidly shown to do nothing in trained, well-fed people (Jakubowski et al., 2020). The drinking penalty comes from one eight-person lab study (Parr et al., 2014).</p>
@@ -459,7 +461,7 @@ input:hover,select:hover{border-color:#5a6068}
 
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <script src="three.min.js"></script>
-<script src="body3d-3.js"></script>
+<script src="body3d-4.js"></script>
 <script>
 {
 const LB=2.20462,$=i=>document.getElementById(i),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -570,23 +572,27 @@ function sim(S,bare){
  const hab=(1-.15*U.dn/7)*(U.vdef&&!U.vitd?.95:1);
  const gen=+P.gen||1,act=+P.act||1.375,trainK=sets*8/7;
  const pf=w=>{const g=prt/w;return g<.8?.5+.375*g:g<1.6?.8+.25*(g-.8):1+.03*Math.min(1,(g-1.6)/.6)};
+ const capbf=P.cap===0?0:(P.cap||(male?22:30));let capWk=-1;
  const out=[],bmr0=370+21.6*ffm+3*fm;let at=0,floor=false,creX=0,rec0=1;
  for(let d=0;d<=days;d++){
   const wat=U.cre?Math.min(1,d/28):0,dry=ffm+fm,w=dry+wat;
-  const raw=(370+21.6*ffm+3*fm)*1.1+(act-1.1)*bmr0*dry/P.w+trainK,tdee=raw+at,b=kc-tdee;
+  const raw=(370+21.6*ffm+4.5*fm)*1.1+(act-1.1)*bmr0*dry/P.w+trainK,tdee=raw+at;
+  // bulk limit: at the body-fat cap a real lifter stops overeating, so intake drops to maintenance
+  const lim=capbf&&fm/dry*100>=capbf&&kc>tdee;if(lim&&capWk<0)capWk=d/7;
+  const b=lim?0:kc-tdee;
   if(d%7===0)out.push({wk:d/7,w,ffm,fm,bf:fm/w,wat,m:{...m},p:{...prog},tdee});
   if(d===days)break;
   // metabolic adaptation: burn creeps up in a surplus and down in a deficit, much more so when lean
   // essential fat: about 5% of body weight for men, 12% for women. Close to it, fat loss tapers off and the body slows right down.
   const ess=dry*(male?.05:.12),near=1-clamp((fm-ess)/(ess*.8),0,1);if(near>.5&&kc<raw)floor=true;
   const diff=kc-raw,lean=Math.min(1,dry*(male?.04:.11)*2/fm);
-  at+=(clamp(diff*(diff<0?Math.min(.97,.15+.35*lean+.5*near):.25),-raw*(.08+.14*lean+.25*near),200)-at)/21;
+  at+=(clamp(diff*(diff<0?Math.min(.97,.15+.35*lean+.5*near):.4),-raw*(.08+.14*lean+.25*near),450)-at)/21;
   let pa=0;for(const [id,,sh] of MUS)pa+=prog[id]*sh/TR;
   // energy: no gain at about a 500 kcal deficit (750 with more fat to spare or early in training), 85% at maintenance, full at a 5-10% surplus
   const Z=500+250*Math.max(clamp((fm/dry-(male?.2:.28))/.08,0,1),clamp((.3-pa)/.15,0,1));
   const N=b>=0?.85+.15*Math.min(1,b/(.075*tdee)):Math.max(-1,.85*(1+b/Z));
   // very lean bodies stop building: growth fades out over the last 4 points of body fat above essential
-  const Pf=pf(dry),rec=recF(b),g=sl*A*gen*hab*rec*clamp((fm/dry-(male?.05:.12))/.04,0,1);if(!d)rec0=rec;
+  const Pf=pf(dry),rec=recF(b),g=sl*A*gen*hab*rec*clamp((fm/dry-(male?.05:.12))/.04,0,1)*clamp(ceil+.3-(ffm/h/h+hn),0,1);   // hard stop at the natural ceiling for this heightif(!d)rec0=rec;
   let dS=0;
   for(const [id,,sh] of MUS){const st=stim[id],cm=U.cre&&creX<.43?1.09:1;
    let up=m[id]*KG*st*(1-prog[id])**2*Math.max(N,0)*Pf*g*cm,dm=up;creX+=up*(1-1/cm)/7;
@@ -608,7 +614,7 @@ function sim(S,bare){
   const s=out.map(o=>{let n=0,dn=0;for(const k in E[1]){n+=E[1][k]*o.m[k];dn+=E[1][k]*M0[k]}
    return e0*(n/dn)**.85*(1+NM*sp*pr*(1-Math.exp(-o.wk/5)))*(1+(U.cre?.04*Math.min(1,o.wk/6):0)+(U.ash?.015*Math.min(1,o.wk/8):0))});
   return {x,E,bw,s,rough:x.r+x.i>10}});
- return {out,M0,eff,stim,rec:rec0,fat,cap,sets,ex,hn,floor,Pf:pf(P.w),sl,kc,prt,U};
+ return {out,M0,eff,stim,capWk,capbf,rec:rec0,fat,cap,sets,ex,hn,floor,Pf:pf(P.w),sl,kc,prt,U};
 }
 
 // formatting
@@ -714,6 +720,7 @@ function results(){
  if(R.rec<1)L.push(`!This much training on ${P.sleep<7?'short sleep':'a deficit'} is more than you can recover from, cutting growth ${Math.round((1-R.rec)*100)}%. More sleep or food fixes it; so do fewer sets to failure on heavy compounds.`);
  if(R.sl<1)L.push(`${P.sleep} hours of sleep slows growth; 7 or more would add about ${Math.round((1/R.sl-1)*100)}%${bal<-200?' and keep more muscle on this cut':''}.`);
  const minBf=Math.min(...o.map(q=>q.bf))*100,flo=P.sex==='m'?7:15;
+ if(R.capWk>=0)L.push(`Body fat reaches your ${R.capbf}% limit around week ${Math.round(R.capWk)}. From there the projection assumes you eat at maintenance instead of ${ksep(R.kc)} kcal, as a lifter who stops bulking would. Change the limit under You & diet.`);
  if(R.floor)L.unshift(`!Body fat bottoms out near ${minBf.toFixed(1)}%, about as lean as a body can get. Fat loss stalls there, your metabolism slows hard and what's left of the deficit comes out of muscle. Shorten the cut or eat more.`);
  else if(minBf<flo)L.unshift(`!Body fat reaches ${minBf.toFixed(1)}%, stage-lean and hard to sustain; real metabolism and hunger push back harder than modelled and muscle starts to go. Shorten the cut or eat more.`);
  if(bal<-300)L.push(uv(dm)<=-.3?`A ${ksep(-bal)} kcal daily deficit is costing muscle on this plan: ${fw(-dm)} lost alongside ${fw(Math.max(0,-df))} of fat. A smaller deficit, more protein or a shorter cut keeps more of it.`:`A ${ksep(-bal)} kcal daily deficit slows muscle gain; most of the change will be fat loss.`);
@@ -818,7 +825,7 @@ function fill(){
  $('age').value=P.age;$('hcm').value=Math.round(P.h);const ti=P.h/2.54;$('hft').value=Math.floor(ti/12);$('hin').value=Math.round(ti%12*10)/10;
  $('hc').hidden=S.u!=='kg';$('hi').hidden=S.u==='kg';
  $('wt').value=Math.round(uv(P.w)*10)/10;$('bf').value=P.bf;$('exp').value=P.exp;$('gen').value=P.gen;$('act').value=P.act;
- $('kcal').value=P.kcal;$('prot').value=P.prot;$('sleep').value=P.sleep;
+ $('kcal').value=P.kcal;$('prot').value=P.prot;$('sleep').value=P.sleep;$('capbf').value=P.cap===0?0:(P.cap||(P.sex==='m'?22:30));
  for(const s of document.querySelectorAll('.uw'))s.textContent=S.u;
 }
 const num=(id,d,a,b)=>{const v=parseFloat($(id).value);return isFinite(v)?clamp(v,a,b):d};
@@ -832,7 +839,7 @@ $('youf').addEventListener('input',e=>{const t=e.target,P=S.p;before();
  if(t.id==='hft'||t.id==='hin')P.h=clamp((num('hft',5,3,7)*12+num('hin',0,0,11.99))*2.54,130,220);
  if(t.id==='wt')P.w=clamp(num('wt',uv(P.w),1,600)/(S.u==='lb'?LB:1),35,250);
  P.bf=num('bf',P.bf,4,50);P.exp=$('exp').value;P.gen=$('gen').value;P.act=$('act').value;
- P.kcal=num('kcal',P.kcal,1000,6000);P.prot=num('prot',P.prot,0,400);P.sleep=num('sleep',P.sleep,4,11);
+ P.kcal=num('kcal',P.kcal,1000,6000);P.prot=num('prot',P.prot,0,400);P.sleep=num('sleep',P.sleep,4,11);P.cap=num('capbf',P.cap??(P.sex==='m'?22:30),0,60);
  update()});
 $('kch').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b)return;before(1);last=0;
  S.p.kcal=Math.round(R.out[0].tdee/10)*10+(+b.dataset.k);$('kcal').value=S.p.kcal;update()});

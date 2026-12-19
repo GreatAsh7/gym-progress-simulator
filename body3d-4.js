@@ -20,7 +20,7 @@
   const pw = (tab, x) => { if (x <= tab[0][0]) return tab[0][1]; for (let i = 1; i < tab.length; i++) if (x <= tab[i][0]) { const [x0, y0] = tab[i - 1], [x1, y1] = tab[i]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0); } return tab[tab.length - 1][1]; };
   // m = m0 + m1 * progress; trained muscle also adds local bulk on the weight axis (little on the waist, so a lean lifter keeps a tight midsection)
   const TUNES = { m: { m0: .15, m1: .8, mMax: .95, bulk: .45, rest: .32 }, f: { m0: .12, m1: .7, mMax: .8, bulk: .5, rest: .28 } };
-  const BULK = { abs: 0, lowb: .4, traps: .55, glutes: 1.2, chest: .5, back: .6, sdelt: .8, fdelt: .8, rdelt: .8 }, W_MIN = 0, W_MAX = 2;
+  const BULK = { abs: 0, lowb: .4, traps: .55, glutes: 1.1, chest: .5, back: .6, sdelt: .8, fdelt: .8, rdelt: .8, quads: .75, hams: .75, add: .6 }, W_MIN = 0, W_MAX = 2;
   const ease = p => Math.pow(clamp(p, 0, 1.05), .7);   // early gains show most
 
   const POSES = [{ id: 'relaxed', name: 'Relaxed' }, { id: 'biceps', name: 'Double biceps' }, { id: 'lats', name: 'Lat spread' }, { id: 'abs', name: 'Abs & thighs' }];
