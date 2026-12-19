@@ -19,8 +19,8 @@
   const WFAT = { m: [[0.04, 0.00], [0.08, 0.15], [0.12, 0.38], [0.16, 0.62], [0.20, 0.84], [0.25, 1.00], [0.30, 1.12], [0.35, 1.22], [0.40, 1.32], [0.50, 1.50]], f: [[0.11, 0.00], [0.15, 0.15], [0.19, 0.38], [0.23, 0.62], [0.27, 0.84], [0.32, 1.00], [0.37, 1.12], [0.42, 1.22], [0.47, 1.32], [0.57, 1.50]] };
   const pw = (tab, x) => { if (x <= tab[0][0]) return tab[0][1]; for (let i = 1; i < tab.length; i++) if (x <= tab[i][0]) { const [x0, y0] = tab[i - 1], [x1, y1] = tab[i]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0); } return tab[tab.length - 1][1]; };
   // m = m0 + m1 * progress; trained muscle also adds local bulk on the weight axis (little on the waist, so a lean lifter keeps a tight midsection)
-  const TUNES = { m: { m0: .15, m1: .9, mMax: 1.05, bulk: .55, rest: .35 }, f: { m0: .12, m1: .86, mMax: 1, bulk: .6, rest: .3 } };
-  const BULK = { abs: 0, lowb: .4, traps: .55, glutes: 1.2, chest: .7 }, W_MIN = 0, W_MAX = 2;
+  const TUNES = { m: { m0: .15, m1: .8, mMax: .95, bulk: .45, rest: .32 }, f: { m0: .12, m1: .7, mMax: .8, bulk: .5, rest: .28 } };
+  const BULK = { abs: 0, lowb: .4, traps: .55, glutes: 1.2, chest: .5, back: .6, sdelt: .8, fdelt: .8, rdelt: .8 }, W_MIN = 0, W_MAX = 2;
   const ease = p => Math.pow(clamp(p, 0, 1.05), .7);   // early gains show most
 
   const POSES = [{ id: 'relaxed', name: 'Relaxed' }, { id: 'biceps', name: 'Double biceps' }, { id: 'lats', name: 'Lat spread' }, { id: 'abs', name: 'Abs & thighs' }];
@@ -130,7 +130,7 @@
       const et = new T.CanvasTexture(cv); et.encoding = T.sRGBEncoding;
       const eyeM = new T.MeshStandardMaterial({ map: et, roughness: .25 }), eyeG = new T.SphereGeometry(1, 24, 16);
       const eyes = [new T.Mesh(eyeG, eyeM), new T.Mesh(eyeG, eyeM)]; eyes.forEach(e => fig.add(e));
-      body = { n, N, sub, pt: (() => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = meta.paint[i] / 255; for (const v of meta.shorts) a[v] = Math.max(a[v], .75); return a; })(),   // growth colours also show on the shorts, or glute growth would be invisible
+      body = { n, N, sub, tmp: new Float32Array(n), t3: new Float32Array(n * 3), pt: (() => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = meta.paint[i] / 255; for (const v of meta.shorts) a[v] = Math.max(a[v], .75); return a; })(),   // growth colours also show on the shorts, or glute growth would be invisible
         aw: (() => { const a = new Float32Array(n), m = meta.masks.abs; if (m) for (let j = 0; j < m.ix.length; j++) a[m.ix[j]] = m.w[j] / 255; return a; })(), gp, gc, geo, pos, col, tint, ids, dom, dw, mesh, eyes, topM, mv: new Float32Array(n), acc: new Float32Array(n), fl: new Float32Array(n), vm: new Float32Array(n * 12), vmA: new Float32Array(n * 12), vmB: new Float32Array(n * 12), bk: new Float32Array(n), cav: new Float32Array(n), ed, dg };
     }
 
@@ -170,6 +170,8 @@
         const fx = ((flexA[id] || 0) * (1 - pt_) + (FB[id] || 0) * pt_) * (.45 + .55 * P(id));
         for (let j = 0; j < m.ix.length; j++) { const v = m.ix[j], w = m.w[j] / 255; mv[v] += w * d; bk[v] += w * (db + fx * .8); acc[v] += w * t; fl[v] += w * fx; }
       }
+      { const ed = body.ed, dg = body.dg, t = body.tmp;
+        for (const f of [mv, bk, fl]) for (let it = 0; it < 3; it++) { t.fill(0); for (let e = 0; e < ed.length; e += 2) { t[ed[e]] += f[ed[e + 1]]; t[ed[e + 1]] += f[ed[e]]; } for (let v = 0; v < n; v++) if (dg[v]) f[v] = .4 * f[v] + .6 * t[v] * dg[v]; } }
       const off = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; meta.grid.forEach(([a, b], k) => { off[LV[a]][LV[b]] = (k + 1) * N3; });
       // Blend the 3x3 shape grid. Inside the grid this is plain bilinear blending. Outside it each axis is
       // continued on its own (no muscle x weight cross term, which is what made big-and-heavy bodies explode),
@@ -192,6 +194,10 @@
         x *= q; y *= q; z *= q; const o = v * 12;
         pos[i] = vm[o] * x + vm[o + 1] * y + vm[o + 2] * z + vm[o + 3]; pos[i + 1] = vm[o + 4] * x + vm[o + 5] * y + vm[o + 6] * z + vm[o + 7]; pos[i + 2] = vm[o + 8] * x + vm[o + 9] * y + vm[o + 10] * z + vm[o + 11];
       }
+      { const ed = body.ed, dg = body.dg, t = body.t3, dw = body.dw, lam = .08 + .3 * clamp((frame.bf - fo - .08) / .12, 0, 1);
+        for (let it = 0; it < 2; it++) { t.fill(0);
+          for (let e = 0; e < ed.length; e += 2) { const a = 3 * ed[e], b = 3 * ed[e + 1]; t[a] += pos[b]; t[a + 1] += pos[b + 1]; t[a + 2] += pos[b + 2]; t[b] += pos[a]; t[b + 1] += pos[a + 1]; t[b + 2] += pos[a + 2]; }
+          for (let v = 0; v < n; v++) { const k = lam * Math.min(1, dw[v] / 90) * dg[v]; if (!k) continue; const i = 3 * v, d = 1 / dg[v]; pos[i] += k * (t[i] - d * pos[i]); pos[i + 1] += k * (t[i + 1] - d * pos[i + 1]); pos[i + 2] += k * (t[i + 2] - d * pos[i + 2]); } } }
       { const S = body.sub, gp = body.gp, st = S.st, si = S.si, sw = S.sw, N = body.N;
         for (let v = 0; v < N; v++) { let x = 0, y = 0, z = 0; for (let k = st[v], e = st[v + 1]; k < e; k++) { const i = 3 * si[k], w = sw[k]; x += w * pos[i]; y += w * pos[i + 1]; z += w * pos[i + 2]; } const o = 3 * v; gp[o] = x; gp[o + 1] = y; gp[o + 2] = z; } }
       geo.computeVertexNormals();
@@ -199,7 +205,7 @@
       const nr = geo.attributes.normal.array, cav = body.cav, ed = body.ed; cav.fill(0);
       for (let e = 0; e < ed.length; e += 2) { const a = 3 * ed[e], b = 3 * ed[e + 1], dx = pos[b] - pos[a], dy = pos[b + 1] - pos[a + 1], dz = pos[b + 2] - pos[a + 2], l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1; cav[ed[e]] += (dx * nr[a] + dy * nr[a + 1] + dz * nr[a + 2]) / l; cav[ed[e + 1]] -= (dx * nr[b] + dy * nr[b + 1] + dz * nr[b + 2]) / l; }
       for (let v = 0; v < n; v++) {
-        const i = 3 * v, c = cav[v] * body.dg[v], sh = 1 - clamp(c * 1.5, -.1, .3);
+        const i = 3 * v, c = cav[v] * body.dg[v], sh = 1 - clamp(c * 1.2, -.08, .22);
         const al = heat ? Math.min(1, Math.abs(acc[v])) * .6 * body.pt[v] : 0, hc = acc[v] >= 0 ? RED : BLUE;
         col[i] = (tint[i] + (hc[0] - tint[i]) * al) * sh; col[i + 1] = (tint[i + 1] + (hc[1] - tint[i + 1]) * al) * (sh - (1 - sh) * .25); col[i + 2] = (tint[i + 2] + (hc[2] - tint[i + 2]) * al) * (sh - (1 - sh) * .35);
       }

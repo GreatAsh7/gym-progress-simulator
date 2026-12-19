@@ -1,5 +1,5 @@
 // Offline cache for the Gym Progress Simulator. The cache name changes whenever any file changes.
-const CACHE = 'gymsim-33ef813731', FILES = ["./", "index.html", "three.min.js", "body3d.js", "body.json", "body-m.json", "body-f.json", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+const CACHE = 'gymsim-100630a663', FILES = ["./", "index.html", "three.min.js", "body3d.js", "body.json", "body-m.json", "body-f.json", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
