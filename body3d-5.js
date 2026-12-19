@@ -12,6 +12,16 @@
   const b64 = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
   const pre = () => window.__GYMBODY;
   const getMeta = () => pre() ? Promise.resolve(pre().meta) : fetch('body.json').then(r => { if (!r.ok) throw new Error('body.json'); return r.json(); });
+  // optional: sizes fitted to measured people plus a tape-measure table of the mesh (blender/calibrate_mesh.py)
+  const getCalib = () => pre() ? Promise.resolve(pre().calib || null) : fetch('calib.json').then(r => r.ok ? r.json() : null).catch(() => null);
+  // weight-axis value at which a site of the mesh has the wanted circumference (cm, at the mesh's own height) for muscle value m
+  function solveW(cal, sex, id, m, target) {
+    const T = cal.table[sex][id], mg = cal.mg, wg = cal.wg, st = wg[1] - wg[0]; if (!T || !(target > 0)) return null;
+    const x = clamp((m - mg[0]) / (mg[1] - mg[0]), 0, mg.length - 1.001), i = Math.floor(x), f = x - i, row = j => T[i][j] * (1 - f) + T[i + 1][j] * f;
+    let prev = row(0), best = 0, bv = prev; if (prev >= target) return wg[0];
+    for (let j = 1; j < wg.length; j++) { const c = row(j); if (c >= target) return wg[j - 1] + (target - prev) / (c - prev) * st; if (c > bv) { bv = c; best = j; } prev = c; }
+    return wg[best];
+  }
   const getBin = s => pre() ? Promise.resolve(new Int16Array(b64(pre()[s]))) : fetch('body-' + s + '.json').then(r => { if (!r.ok) throw new Error('shape'); return r.json(); }).then(j => new Int16Array(b64(j.i16)));
   // The mesh has two artist-made axes: muscle (0 soft, .5 average, 1 athletic and defined) and weight
   // (0 gaunt, .5 average, 1 heavy). Heavy + muscular is a big lifter, heavy + soft is obese.
@@ -57,7 +67,7 @@
     ring.rotation.x = Math.PI / 2; sc.add(ring);
 
     const fig = new T.Group(); sc.add(fig);
-    let meta = null, body = null, frame = null, heat = true, failed = false, pose = 'relaxed', poseT = 1, poseKey = '', flexA = {}, focusId = null;
+    let calib = null, meta = null, body = null, frame = null, heat = true, failed = false, pose = 'relaxed', poseT = 1, poseKey = '', flexA = {}, focusId = null;
     const bins = {}, wanted = {};
     const RED = [lin(226), lin(38), lin(38)], BLUE = [lin(58), lin(120), lin(224)];
 
@@ -130,7 +140,7 @@
       const et = new T.CanvasTexture(cv); et.encoding = T.sRGBEncoding;
       const eyeM = new T.MeshStandardMaterial({ map: et, roughness: .25 }), eyeG = new T.SphereGeometry(1, 24, 16);
       const eyes = [new T.Mesh(eyeG, eyeM), new T.Mesh(eyeG, eyeM)]; eyes.forEach(e => fig.add(e));
-      body = { n, N, sub, tmp: new Float32Array(n), t3: new Float32Array(n * 3), pt: (() => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = meta.paint[i] / 255; for (const v of meta.shorts) a[v] = Math.max(a[v], .75); return a; })(),   // growth colours also show on the shorts, or glute growth would be invisible
+      body = { n, N, sub, ma: new Float32Array(n), up: new Float32Array(n * 3), tmp: new Float32Array(n), t3: new Float32Array(n * 3), pt: (() => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = meta.paint[i] / 255; for (const v of meta.shorts) a[v] = Math.max(a[v], .75); return a; })(),   // growth colours also show on the shorts, or glute growth would be invisible
         aw: (() => { const a = new Float32Array(n), m = meta.masks.abs; if (m) for (let j = 0; j < m.ix.length; j++) a[m.ix[j]] = m.w[j] / 255; return a; })(), gp, gc, geo, pos, col, tint, ids, dom, dw, mesh, eyes, topM, mv: new Float32Array(n), acc: new Float32Array(n), fl: new Float32Array(n), vm: new Float32Array(n * 12), vmA: new Float32Array(n * 12), vmB: new Float32Array(n * 12), bk: new Float32Array(n), cav: new Float32Array(n), ed, dg };
     }
 
@@ -172,14 +182,27 @@
       }
       { const ed = body.ed, dg = body.dg, t = body.tmp;
         for (const f of [mv, bk, fl]) for (let it = 0; it < 3; it++) { t.fill(0); for (let e = 0; e < ed.length; e += 2) { t[ed[e]] += f[ed[e + 1]]; t[ed[e + 1]] += f[ed[e]]; } for (let v = 0; v < n; v++) if (dg[v]) f[v] = .4 * f[v] + .6 * t[v] * dg[v]; } }
+      // Calibrated sizes: when the page passes the circumferences measured people of this build have, each part of the
+      // body takes the weight-axis value that gives the mesh that circumference. Muscle definition still comes from above.
+      const mOf = v => TUNE.m0 + (Math.min(TUNE.mMax - TUNE.m0, TUNE.m1 * mv[v]) * (1 + shred) + fl[v]) * (show + (showAbs * show - show) * aw[v]);
+      let cal = false;
+      if (calib && frame.circ && calib.table[sex]) {
+        const hs = clamp((frame.heightCm || 178) / 100 / sx.height, .8, 1.25), ns = calib.sites.length, vs = calib.vs, vw = calib.vw, ma = body.ma, sm = new Float64Array(ns), sn = new Float64Array(ns);
+        for (let v = 0; v < n; v++) { const m = ma[v] = mOf(v); for (let k = 0; k < 3; k++) { const w = vw[3 * v + k]; sm[vs[3 * v + k]] += w * m; sn[vs[3 * v + k]] += w; } }
+        const ws = calib.sites.map((id, k) => { const w = solveW(calib, sex, id, sn[k] ? sm[k] / sn[k] : .5, frame.circ[id] / hs); return w == null ? wf : w; });
+        for (let v = 0; v < n; v++) { let a = 0, b = 0; for (let k = 0; k < 3; k++) { const w = vw[3 * v + k]; a += w * ws[vs[3 * v + k]]; b += w; } bk[v] = (b ? a / b : wf) + fl[v] * .8; }
+        const ed = body.ed, dg = body.dg, t = body.tmp;
+        for (let it = 0; it < 3; it++) { t.fill(0); for (let e = 0; e < ed.length; e += 2) { t[ed[e]] += bk[ed[e + 1]]; t[ed[e + 1]] += bk[ed[e]]; } for (let v = 0; v < n; v++) if (dg[v]) bk[v] = .4 * bk[v] + .6 * t[v] * dg[v]; }
+        cal = true; body.ws = ws;
+      }
       const off = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; meta.grid.forEach(([a, b], k) => { off[LV[a]][LV[b]] = (k + 1) * N3; });
       // Blend the 3x3 shape grid. Inside the grid this is plain bilinear blending. Outside it each axis is
       // continued on its own (no muscle x weight cross term, which is what made big-and-heavy bodies explode),
       // and the further one axis is pushed the less the other may be.
-      const cm = [0, 0, 0], cw = [0, 0, 0], C = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+      const up = body.up, cm = [0, 0, 0], cw = [0, 0, 0], C = [0, 0, 0, 0, 0, 0, 0, 0, 0];
       for (let v = 0; v < n; v++) {
         const pv = mv[v], i = 3 * v;
-        let m = TUNE.m0 + (Math.min(TUNE.mMax - TUNE.m0, TUNE.m1 * pv) * (1 + shred) + fl[v]) * (show + (showAbs * show - show) * aw[v]), w = clamp(wf + bk[v], W_MIN, W_MAX);
+        let m = cal ? body.ma[v] : mOf(v), w = cal ? clamp(bk[v], -.2, 2.2) : clamp(wf + bk[v], W_MIN, W_MAX);
         let em = Math.min(M_OVER, Math.max(0, m - 1)), ew = w > 1 ? w - 1 : w < 0 ? w : 0;
         if (ew > 0) { em *= 1 - Math.min(1, ew / .6) * .7; ew = Math.min(ew, 1 - clamp((m - .4) / .55, 0, 1)); }   // heavy and still defined: stay near the big-lifter corner
         m = clamp(m, 0, 1); w = clamp(w, 0, 1);
@@ -191,7 +214,7 @@
         else if (ew < 0) for (let a = 0; a < 3; a++) { C[a * 3 + 1] += 2 * ew * cm[a]; C[a * 3] -= 2 * ew * cm[a]; }
         let x = bin[i], y = bin[i + 1], z = bin[i + 2];
         for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) { const cc = C[a * 3 + b], o = off[a][b] + i; if (cc !== 0 && o !== i) { x += cc * bin[o]; y += cc * bin[o + 1]; z += cc * bin[o + 2]; } }
-        x *= q; y *= q; z *= q; const o = v * 12;
+        x *= q; y *= q; z *= q; const o = v * 12; up[i] = x; up[i + 1] = y; up[i + 2] = z;
         pos[i] = vm[o] * x + vm[o + 1] * y + vm[o + 2] * z + vm[o + 3]; pos[i + 1] = vm[o + 4] * x + vm[o + 5] * y + vm[o + 6] * z + vm[o + 7]; pos[i + 2] = vm[o + 8] * x + vm[o + 9] * y + vm[o + 10] * z + vm[o + 11];
       }
       { const ed = body.ed, dg = body.dg, t = body.t3, dw = body.dw, lam = .08 + .3 * clamp((frame.bf - fo - .08) / .12, 0, 1);
@@ -224,7 +247,7 @@
       getBin(sex).then(b => { bins[sex] = b; update(); }).catch(fail);
     }
     function fail() { if (failed) return; failed = true; try { rd.domElement.remove(); rd.dispose(); } catch (e) { } if (opts.onFail) opts.onFail(); }
-    getMeta().then(m => { meta = m; build(); update(); }).catch(fail);
+    getMeta().then(m => { meta = m; return getCalib(); }).then(c => { calib = c && c.vs && c.vs.length === meta.n * 3 ? c : null; build(); update(); }).catch(fail);
 
     // camera, turning, hover
     let rot = .5, tgt = null, drag = null, idle = 0, vis = true, baseDist = 5, last = 0;
@@ -298,6 +321,7 @@
         if (focusId) { if (body) aimAt(focusId); turn(BACK_VIEW[focusId] ? Math.PI : (ONE_SIDE[focusId] ? -.35 : 0)); } else home();
         if (still) { Object.assign(camNow, camGoal); draw(); }
       },
+      _unposed() { return body && { up: body.up, s: body.s, ws: body.ws }; },   // test hook: the shaped mesh before posing, and its scale
       _snap(v) { poseT = 1; if (v != null) { rot = v; tgt = null; } else if (tgt !== null) { rot = tgt; tgt = null; } update(); Object.assign(camNow, camGoal); draw(); return rd.domElement.toDataURL('image/jpeg', .8); },   // test hook: settle everything and grab the frame
       resize
     };

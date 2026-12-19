@@ -134,6 +134,8 @@ h3{font-size:24px;margin:26px 0 10px}
 .sth::after{content:"";flex:1;height:6px;background:repeating-linear-gradient(90deg,var(--line) 0 2px,#0000 2px 6px)}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 @container (min-width:600px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.tp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 18px}@container (min-width:600px){.tp{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.tp div{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}.tp span{color:var(--chalkm)}.tp b{font-variant-numeric:tabular-nums;white-space:nowrap}.tp i{font-style:normal}.tp small{display:block;text-align:right;color:var(--chalkm);font-weight:400}.tp .up{color:var(--red)}.tp .dn{color:var(--blue)}.tpn{margin:10px 0 0;color:var(--chalkm);font-size:13px}
 .stat{background:#000;border:1px solid var(--line);border-top:3px solid var(--a,var(--red));padding:11px 14px 12px;clip-path:polygon(0 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%)}
 .stat span{display:block;font:700 italic 15px var(--disp);text-transform:uppercase;letter-spacing:.05em;color:var(--chalkm)}
 .stat b{display:block;font:800 italic clamp(34px,4.2vw,46px)/1.02 var(--disp);white-space:nowrap}
@@ -342,6 +344,11 @@ input:hover,select:hover{border-color:#5a6068}
    <div class="sth" id="sth">Scoreboard</div>
    <div class="stats" id="stats"></div>
    <div class="card">
+    <div class="chh"><div><h3>Tape measurements</h3><span id="tph">Now against today</span></div></div>
+    <div class="tp" id="tape"></div>
+    <p class="tpn">Typical sizes for someone of your height, lean mass and fat, from tape measurements of real people; the 3D body is sized to match. Your own frame can differ by a few centimetres.</p>
+   </div>
+   <div class="card">
     <div class="chh"><div><h3>The trend</h3><span id="cht">Change from today</span></div><button id="pin" class="btn" type="button">Pin to compare</button></div>
     <svg id="chart" aria-label="Change in body weight, muscle and fat mass over time, with a shaded likely range around muscle"></svg>
     <p id="pinl"></p>
@@ -433,6 +440,7 @@ input:hover,select:hover{border-color:#5a6068}
     <p><b>Calories</b>Muscle gain falls in a straight line to zero at about a 500 kcal daily deficit (Murphy &amp; Koehler, 2022); newer lifters and people with more body fat are given until about 750. Maintenance gives 85% of the best rate, a surplus of 5–10% gives all of it, and anything beyond that is stored as fat (Helms et al., 2023). Fat is costed at 9,400 kcal per kg and lean tissue at 1,800 (Hall, 2008).</p>
     <p><b>Protein</b>Growth is 80% of its best at 0.8 g per kg of body weight, full at 1.6 and at most 3% better by 2.2 (Morton et al., 2018; the true plateau could sit anywhere from 1.0 to 2.2). In a deficit, protein up to about 2.3 g per kg of lean mass protects muscle (Helms et al., 2014).</p>
     <p><b>Cutting</b>How much of a loss comes from lean tissue follows Forbes's rule: the leaner you are, the more (Hall, 2007). Lifting and high protein each halve that share, tuned so that losing up to about 0.7% of body weight a week roughly holds lean mass (Garthe et al., 2011). Fat can only be burned so fast, about 69 kcal per kg of fat a day (Alpert, 2005), and metabolism slows by up to 10–15% in a long cut (Trexler et al., 2014). Near essential fat, about 5% for men and 12% for women, loss stalls.</p>
+    <p><b>Body sizes</b>The tape measurements, and the size of each part of the 3D body, come from equations fitted to measured people: circumference squared = a + b &times; lean mass / height + c &times; fat mass / height. For men they are fitted to 247 men with underwater-weighed body fat (Johnson, 1996), typically within 2 to 3 cm of the real measurement. For women, and for calves in both sexes, they are fitted to the US Army ANSUR II survey (about 4,000 men and 2,000 women), where body fat was estimated from tape measurements rather than measured, so those are less certain, and soldiers are fitter than the general population. Training grows a site by how much its own muscles grew. These are averages for a build: your frame and where you store fat can differ by several centimetres.</p>
     <p><b>Hard limits</b>Lean mass cannot pass the natural ceiling for your height (a fat-free mass index of about 25 for men, 21.5 for women; Kouri et al., 1995, with the women's figure an estimate). Body fat stops rising at the limit you set under You &amp; diet (22% for men and 30% for women unless you change it): from there the projection assumes you eat at maintenance, as someone who stops bulking would. Set it to 0 to see what the same calories do if you never adjust. Eating over maintenance also raises what you burn, through digestion and extra movement, by about 40% of the surplus; that share is an estimate.</p>
     <p><b>Sleep and age</b>Growth runs at 100% on 7 hours or more, 85% on 6 and 70% on 5; short sleep in a deficit also shifts loss from fat to lean (Nedeltcheva et al., 2010, a small two-week study; Lamon et al., 2021). Age takes nothing off until 40, then 1% a year down to 70% of the best rate. The age curve is thin evidence.</p>
     <p><b>Strength</b>One-rep max comes from load, reps and reps in reserve (Epley), which is good to about 3% up to 10 reps and rough above that. It then grows with the muscles each lift uses plus early skill gains: up to about 30% for a new lifter in the first 12 weeks, far less with experience, and more from heavy low-rep work (Hubal et al., 2005). Training short of failure costs strength nothing (Robinson et al., 2024).</p>
@@ -461,7 +469,7 @@ input:hover,select:hover{border-color:#5a6068}
 
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <script src="three.min.js"></script>
-<script src="body3d-4.js"></script>
+<script src="body3d-5.js"></script>
 <script>
 {
 const LB=2.20462,$=i=>document.getElementById(i),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -628,6 +636,17 @@ const ksep=n=>Math.round(n).toLocaleString('en-US');
 const msum=o=>MUS.reduce((a,[id])=>a+o.m[id],0);
 const ffmi=o=>o.ffm/(S.p.h/100)**2+R.hn;
 
+// tape measurements: circumference^2 = a + b*FFM/h + c*FM/h, fitted to measured people (see blender/calibrate_fit.py and
+// blender/data/sizes.json: Johnson 1996 for men, ANSUR II for women and for men's calves). Training moves a site by how
+// much its own muscles have grown, so bigger arms do not add to the waist.
+const FIT={"m":{"neck":[253.14,28.11,19.33],"chest":[-224.89,220.16,274.36],"waist":[-839.08,170.88,367.61],"hip":[853.45,204.54,190.97],"thigh":[-481.67,92.58,74.35],"calf":[-89.9,37.99,18.86],"arm":[-205.82,29.58,20.21],"forearm":[115.55,17.17,9.84]},"f":{"neck":[117.91,29.56,13.08],"chest":[1223.23,152.29,248.62],"waist":[5293.1,-128.39,361.17],"hip":[3356.09,110.38,275.49],"thigh":[-70.72,82.81,112.57],"calf":[-410.59,56.92,21.13],"arm":[-291.27,28.68,24.21],"forearm":[-117.4,23.34,9.2]}};
+const TAPE=[['chest','Chest',['chest','back','fdelt','sdelt','rdelt','traps'],1],['waist','Waist',['abs','lowb'],.3],['hip','Hips',['glutes'],1],['arm','Upper arm',['biceps','triceps'],1],['forearm','Forearm',['fore'],1],['thigh','Thigh',['quads','hams','add'],1],['calf','Calf',['calves'],1],['neck','Neck',['traps'],.5]];
+function tape(o){const f=FIT[S.p.sex==='f'?'f':'m'],h=S.p.h/100,f0=R.out[0].ffm,c={};
+ for(const [k,,mu,resp] of TAPE){let a=0,b=0;for(const id of mu){a+=o.m[id];b+=R.M0[id]}
+  const e=f0*(1+.6*(k==='waist'&&S.p.sex==='f'?0:resp)*(a/b-1))+(o.wat||0)*.5,[x,y,z]=f[k];c[k]=Math.sqrt(Math.max(x+y*e/h+z*o.fm/h,100))}
+ return c}
+const fcm=v=>S.u==='lb'?(v/2.54).toFixed(1)+' in':v.toFixed(1)+' cm';
+
 // body map
 const E2=(cx,cy,rx,ry,r=0)=>`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"${r?` transform="rotate(${r} ${cx} ${cy})"`:''}/>`;
 const FR=[['traps','<path d="M88,62 C82,70 72,76 62,80 C74,82 86,80 94,78Z"/>'],['chest','<path d="M99,86 C88,82 72,82 62,90 C58,104 64,120 80,124 C90,126 97,121 99,116Z"/>'],['sdelt',E2(51,98,6,14,12)],['fdelt',E2(60,96,9,14,20)],['biceps',E2(47,134,8,20,8)],['fore',E2(40,204,8,28,6)],['abs','<rect x="89.5" y="130" width="9.5" height="22" rx="4"/><rect x="89.5" y="155" width="9.5" height="22" rx="4"/><rect x="89.5" y="180" width="9.5" height="24" rx="4"/>'],['abs',E2(79,166,7,22,-8)],['add',E2(96,262,5,22,-6)],['quads',E2(82,284,14,44,-2)+E2(93,313,7,12)],['calves',E2(82,362,7,24,2)]];
@@ -644,7 +663,7 @@ function figure(o){
   g.classList.toggle('sel',id===foc);g.style.fill=heat?col(p):'var(--mus)';g.style.transform=`scale(${(r**.7).toFixed(4)})`;g.firstChild.textContent=`${MI[id][1]}: ${sg(p)}%`}
  for(const s of svg.querySelectorAll('.sil'))s.style.transform=`scaleX(${(.9+o.bf*.6).toFixed(4)})`;
  svg.style.setProperty('--def',(clamp((.24-o.bf)/.14,0,1)*.65+.08).toFixed(3));
- if(V3){const ratio={};const wq=1+(o.wat||0)/msum(o);for(const [id] of MUS)ratio[id]=o.m[id]/R.M0[id]*wq;V3.set({sex:S.p.sex,bf:o.bf,ratio,prog:o.p,heightCm:S.p.h})}
+ if(V3){const ratio={};const wq=1+(o.wat||0)/msum(o);for(const [id] of MUS)ratio[id]=o.m[id]/R.M0[id]*wq;V3.set({sex:S.p.sex,bf:o.bf,ratio,prog:o.p,heightCm:S.p.h,circ:tape(o)})}
 }
 
 function chart(){
@@ -684,6 +703,8 @@ function week(){
  const lost=uv(ms)<=-.05;
  const st=[['Body weight',fw(o.w),fd(o.w-o0.w)+(o.wat>.05?`, ${fw(o.wat)} water`:''),'var(--chalk)'],['Body fat',(o.bf*100).toFixed(1)+'%',sg((o.bf-o0.bf)*100)+' pts','var(--fat)'],[lost?'Muscle lost':'Muscle added',lost?fw(-ms):fd(ms),'from '+fw(msum(o0)),lost?'var(--blue)':'var(--red)'],['FFMI',ffmi(o).toFixed(1),'from '+ffmi(o0).toFixed(1),'var(--chalkm)']];
  $('stats').innerHTML=st.map(([a,b,c,d])=>`<div class="stat" style="--a:${d}"><span>${a}</span><b>${b}</b><small>${c}</small></div>`).join('');
+ {const t=tape(o),t0=tape(o0),dv=(a,b)=>{const d=S.u==='lb'?(a-b)/2.54:a-b;return Math.abs(d)<.05?'no change':`<i class="${d>0?'up':'dn'}">${sg(d)}</i>`};
+  $('tape').innerHTML=TAPE.map(([k,n])=>`<div><span>${n}</span><b>${fcm(t[k])}<small>${S.wk?dv(t[k],t0[k]):'today'}</small></b></div>`).join('');$('tph').textContent=S.wk?`Week ${S.wk} against today`:'Today'}
  $('sth').textContent=S.wk?`Scoreboard, week ${S.wk}`:'Scoreboard, today';$('hudw').textContent=S.wk;
  const tag=e=>e<4?'maintenance only':e<10?'moderate':e<=25?'productive':'high, thin returns';
  if(foc){// zoomed on one muscle: the readout and card are about it alone
