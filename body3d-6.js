@@ -54,12 +54,12 @@
 
     const sc = new T.Scene(), cam = new T.PerspectiveCamera(24, 1, .1, 40);
     sc.add(new T.HemisphereLight(0xdfe6f0, 0x5a5048, .42));
-    const key = new T.DirectionalLight(0xfff1e0, 2.7); key.position.set(1.1, 4.2, 1.7); key.castShadow = true;
+    const key = new T.DirectionalLight(0xfff1e0, 2.7); key.position.set(1.1, 3.4, 2.3);   /* not so steep that it rakes down the back and leaves hard-edged dark patches */ key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -1.2, right: 1.2, top: 2.2, bottom: -.3, near: .5, far: 9 });
     key.shadow.bias = -.0006; key.shadow.normalBias = .012; key.shadow.radius = 5; sc.add(key);
     const fill = new T.DirectionalLight(0x9fb4d8, .62); fill.position.set(-2.2, 1.4, 2.2); sc.add(fill);
     const rim = new T.DirectionalLight(0xffc9a8, 1.5); rim.position.set(-1.6, 2.4, -2.6); sc.add(rim);
-    const rim2 = new T.DirectionalLight(0xff7a50, .35); rim2.position.set(2.4, 1.2, -2.2); sc.add(rim2);
+    const rim2 = new T.DirectionalLight(0xffb090, 1.0); rim2.position.set(2.2, 2.0, -2.4);   // strong enough that the far side of the back is not left in the dark sc.add(rim2);
     // lifting platform
     const plat = new T.Mesh(new T.CylinderGeometry(.78, .8, .05, 64), new T.MeshStandardMaterial({ color: 0x08080a, roughness: .95 }));
     plat.position.y = -.025; plat.receiveShadow = true; sc.add(plat);
@@ -181,7 +181,7 @@
         for (let j = 0; j < m.ix.length; j++) { const v = m.ix[j], w = m.w[j] / 255; mv[v] += w * d; bk[v] += w * (db + fx * .8); acc[v] += w * t; fl[v] += w * fx; }
       }
       { const ed = body.ed, dg = body.dg, t = body.tmp;
-        for (const f of [mv, bk, fl]) for (let it = 0; it < 3; it++) { t.fill(0); for (let e = 0; e < ed.length; e += 2) { t[ed[e]] += f[ed[e + 1]]; t[ed[e + 1]] += f[ed[e]]; } for (let v = 0; v < n; v++) if (dg[v]) f[v] = .4 * f[v] + .6 * t[v] * dg[v]; } }
+        for (const f of [mv, bk, fl]) for (let it = 0, ni = f === fl ? 10 : 3; it < ni; it++) { t.fill(0); for (let e = 0; e < ed.length; e += 2) { t[ed[e]] += f[ed[e + 1]]; t[ed[e + 1]] += f[ed[e]]; } for (let v = 0; v < n; v++) if (dg[v]) f[v] = .4 * f[v] + .6 * t[v] * dg[v]; } }
       // Calibrated sizes: when the page passes the circumferences measured people of this build have, each part of the
       // body takes the weight-axis value that gives the mesh that circumference. Muscle definition still comes from above.
       const mOf = v => TUNE.m0 + (Math.min(TUNE.mMax - TUNE.m0, TUNE.m1 * mv[v]) * (1 + shred) + fl[v]) * (show + (showAbs * show - show) * aw[v]);
@@ -190,7 +190,7 @@
         const hs = clamp((frame.heightCm || 178) / 100 / sx.height, .8, 1.25), ns = calib.sites.length, vs = calib.vs, vw = calib.vw, ma = body.ma, sm = new Float64Array(ns), sn = new Float64Array(ns);
         for (let v = 0; v < n; v++) { const m = ma[v] = mOf(v); for (let k = 0; k < 3; k++) { const w = vw[3 * v + k]; sm[vs[3 * v + k]] += w * m; sn[vs[3 * v + k]] += w; } }
         const ws = calib.sites.map((id, k) => { const w = solveW(calib, sex, id, sn[k] ? sm[k] / sn[k] : .5, frame.circ[id] / hs); return w == null ? wf : w; });
-        for (let v = 0; v < n; v++) { let a = 0, b = 0; for (let k = 0; k < 3; k++) { const w = vw[3 * v + k]; a += w * ws[vs[3 * v + k]]; b += w; } bk[v] = (b ? a / b : wf) + fl[v] * .8; }
+        for (let v = 0; v < n; v++) { let a = 0, b = 0; for (let k = 0; k < 3; k++) { const w = vw[3 * v + k]; a += w * ws[vs[3 * v + k]]; b += w; } bk[v] = (b ? a / b : wf) + fl[v] * .35; }
         const ed = body.ed, dg = body.dg, t = body.tmp;
         for (let it = 0; it < 3; it++) { t.fill(0); for (let e = 0; e < ed.length; e += 2) { t[ed[e]] += bk[ed[e + 1]]; t[ed[e + 1]] += bk[ed[e]]; } for (let v = 0; v < n; v++) if (dg[v]) bk[v] = .4 * bk[v] + .6 * t[v] * dg[v]; }
         cal = true; body.ws = ws;

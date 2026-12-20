@@ -469,7 +469,7 @@ input:hover,select:hover{border-color:#5a6068}
 
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <script src="three.min.js"></script>
-<script src="body3d-5.js"></script>
+<script src="body3d-6.js"></script>
 <script>
 {
 const LB=2.20462,$=i=>document.getElementById(i),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -639,11 +639,11 @@ const ffmi=o=>o.ffm/(S.p.h/100)**2+R.hn;
 // tape measurements: circumference^2 = a + b*FFM/h + c*FM/h, fitted to measured people (see blender/calibrate_fit.py and
 // blender/data/sizes.json: Johnson 1996 for men, ANSUR II for women and for men's calves). Training moves a site by how
 // much its own muscles have grown, so bigger arms do not add to the waist.
-const FIT={"m":{"neck":[253.14,28.11,19.33],"chest":[-224.89,220.16,274.36],"waist":[-839.08,170.88,367.61],"hip":[853.45,204.54,190.97],"thigh":[-481.67,92.58,74.35],"calf":[-89.9,37.99,18.86],"arm":[-205.82,29.58,20.21],"forearm":[115.55,17.17,9.84]},"f":{"neck":[117.91,29.56,13.08],"chest":[1223.23,152.29,248.62],"waist":[5293.1,-128.39,361.17],"hip":[3356.09,110.38,275.49],"thigh":[-70.72,82.81,112.57],"calf":[-410.59,56.92,21.13],"arm":[-291.27,28.68,24.21],"forearm":[-117.4,23.34,9.2]}};
+const FIT={"m":{"neck":[253.14,28.11,19.33],"chest":[-224.89,220.16,274.36],"waist":[-839.08,170.88,367.61],"hip":[853.45,204.54,190.97],"thigh":[-481.67,92.58,74.35],"calf":[-89.9,37.99,18.86],"arm":[-205.82,29.58,20.21],"forearm":[115.55,17.17,9.84]},"f":{"neck":[117.91,29.56,13.08],"chest":[1223.23,152.29,248.62],"waist":[2293.36,0.0,338.33],"hip":[3356.09,110.38,275.49],"thigh":[-70.72,82.81,112.57],"calf":[-410.59,56.92,21.13],"arm":[-291.27,28.68,24.21],"forearm":[-117.4,23.34,9.2]}};
 const TAPE=[['chest','Chest',['chest','back','fdelt','sdelt','rdelt','traps'],1],['waist','Waist',['abs','lowb'],.3],['hip','Hips',['glutes'],1],['arm','Upper arm',['biceps','triceps'],1],['forearm','Forearm',['fore'],1],['thigh','Thigh',['quads','hams','add'],1],['calf','Calf',['calves'],1],['neck','Neck',['traps'],.5]];
 function tape(o){const f=FIT[S.p.sex==='f'?'f':'m'],h=S.p.h/100,f0=R.out[0].ffm,c={};
  for(const [k,,mu,resp] of TAPE){let a=0,b=0;for(const id of mu){a+=o.m[id];b+=R.M0[id]}
-  const e=f0*(1+.6*(k==='waist'&&S.p.sex==='f'?0:resp)*(a/b-1))+(o.wat||0)*.5,[x,y,z]=f[k];c[k]=Math.sqrt(Math.max(x+y*e/h+z*o.fm/h,100))}
+  const e=f0*(1+.6*resp*(a/b-1))+(o.wat||0)*.5,[x,y,z]=f[k];c[k]=Math.sqrt(Math.max(x+y*e/h+z*o.fm/h,100))}
  return c}
 const fcm=v=>S.u==='lb'?(v/2.54).toFixed(1)+' in':v.toFixed(1)+' cm';
 
