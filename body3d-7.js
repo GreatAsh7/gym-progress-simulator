@@ -185,22 +185,53 @@
       // Calibrated sizes: when the page passes the circumferences measured people of this build have, each part of the
       // body takes the weight-axis value that gives the mesh that circumference. Muscle definition still comes from above.
       const mOf = v => TUNE.m0 + (Math.min(TUNE.mMax - TUNE.m0, TUNE.m1 * mv[v]) * (1 + shred) + fl[v]) * (show + (showAbs * show - show) * aw[v]);
-      let cal = false;
+      let cal = false, refill = null, retape = null;
       if (calib && frame.circ && calib.table[sex]) {
         const hs = clamp((frame.heightCm || 178) / 100 / sx.height, .8, 1.25), ns = calib.sites.length, vs = calib.vs, vw = calib.vw, ma = body.ma, sm = new Float64Array(ns), sn = new Float64Array(ns);
         for (let v = 0; v < n; v++) { const m = ma[v] = mOf(v); for (let k = 0; k < 3; k++) { const w = vw[3 * v + k]; sm[vs[3 * v + k]] += w * m; sn[vs[3 * v + k]] += w; } }
-        const ws = calib.sites.map((id, k) => { const w = solveW(calib, sex, id, sn[k] ? sm[k] / sn[k] : .5, frame.circ[id] / hs); return w == null ? wf : w; });
-        for (let v = 0; v < n; v++) { let a = 0, b = 0; for (let k = 0; k < 3; k++) { const w = vw[3 * v + k]; a += w * ws[vs[3 * v + k]]; b += w; } bk[v] = (b ? a / b : wf) + fl[v] * .35; }
-        const ed = body.ed, dg = body.dg, t = body.tmp;
-        for (let it = 0; it < 3; it++) { t.fill(0); for (let e = 0; e < ed.length; e += 2) { t[ed[e]] += bk[ed[e + 1]]; t[ed[e + 1]] += bk[ed[e]]; } for (let v = 0; v < n; v++) if (dg[v]) bk[v] = .4 * bk[v] + .6 * t[v] * dg[v]; }
-        cal = true; body.ws = ws;
+        // Neighbouring parts blend into each other, so the value a part ends up with beside its tape line is not the one
+        // asked for. A few rounds of correction close that gap: read the value beside each tape line, nudge, repeat.
+        const rg = calib.ring && calib.ring[sex], rw = calib.ringw && calib.ringw[sex], ed = body.ed, dg = body.dg, t = body.tmp, ring = k => rg && rg[calib.sites[k]] && rg[calib.sites[k]].length ? rg[calib.sites[k]] : null;
+        const tg = calib.sites.map((id, k) => { let m = sn[k] ? sm[k] / sn[k] : .5; const r = ring(k); if (r) { m = 0; for (const v of r) m += ma[v]; m /= r.length; } const w = solveW(calib, sex, id, m, frame.circ[id] / hs); return w == null ? wf : w; });
+        const ws = tg.slice();
+        refill = () => { for (let round = 0, nr = rg ? 4 : 1; round < nr; round++) {
+          for (let v = 0; v < n; v++) { let a = 0, b = 0; for (let k = 0; k < 3; k++) { const w = vw[3 * v + k]; a += w * ws[vs[3 * v + k]]; b += w; } bk[v] = b ? a / b : wf; }
+          for (let it = 0; it < 3; it++) { t.fill(0); for (let e = 0; e < ed.length; e += 2) { t[ed[e]] += bk[ed[e + 1]]; t[ed[e + 1]] += bk[ed[e]]; } for (let v = 0; v < n; v++) if (dg[v]) bk[v] = .4 * bk[v] + .6 * t[v] * dg[v]; }
+          if (round < nr - 1) for (let k = 0; k < ns; k++) { const r = ring(k); if (!r) continue; const q = rw && rw[calib.sites[k]]; let e = 0, s = 0; for (let j = 0; j < r.length; j++) { const x = q ? q[j] : 1; e += x * bk[r[j]]; s += x; } ws[k] = clamp(ws[k] + tg[k] - e / s, -.6, 2.8); }
+        }
+        };
+        refill(); cal = true; body.ws = ws;
+        // Last check with a real tape: cut the shaped body at chest, waist, hip and thigh, and move each target by the
+        // difference. This catches what the vertex values cannot, like a heavy hip hanging into the thigh's tape line.
+        if (rg && calib.heights && meta.bones) retape = up => {
+          if (!body.nb) { const nb = body.nb = new Uint8Array(n); for (let v = 0; v < n; v++) { let a = 0; for (let k = 0; k < 4; k++) if (/^(upperarm|lowerarm|wrist|finger|metacarpal)/.test(meta.bones[meta.si[v * 4 + k]])) a += meta.sw[v * 4 + k] / 255; nb[v] = a <= .5 ? 1 : 0; } }
+          if (!body.te) { const s = new Set(); for (const g of [meta.skin, meta.shorts, meta.top]) if (g) for (let i = 0; i < g.length; i += 3) for (let k = 0; k < 3; k++) { const a = g[i + k], b = g[i + (k + 1) % 3]; s.add(a < b ? a * n + b : b * n + a); } const te = body.te = new Uint32Array(s.size * 2); let j = 0; for (const e of s) { te[j++] = Math.floor(e / n); te[j++] = e % n; } }   // a tape goes over clothes too
+          const nb = body.nb, te = body.te, hh = calib.heights[sex]; let y0 = 1e9, y1 = -1e9; for (let v = 0; v < n; v++) { const y = up[3 * v + 1]; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+          const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), half = q => { const h = []; for (const x of q) { while (h.length > 1 && cr(h[h.length - 2], h[h.length - 1], x) <= 0) h.pop(); h.push(x); } h.pop(); return h; };
+          const girth = (f, side) => { const yc = y0 + f * (y1 - y0), pts = [];
+            for (let e = 0; e < te.length; e += 2) { const a = te[e], b = te[e + 1]; if (!nb[a] || !nb[b]) continue; if (side && !(up[3 * a] > .004 && up[3 * b] > .004)) continue; const da = up[3 * a + 1] - yc, db = up[3 * b + 1] - yc; if ((da > 0) === (db > 0)) continue; const g = da / (da - db); pts.push([up[3 * a] + g * (up[3 * b] - up[3 * a]), up[3 * a + 2] + g * (up[3 * b + 2] - up[3 * a + 2])]); }
+            if (pts.length < 3) return 0; pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const H = half(pts).concat(half(pts.slice().reverse())); let L = 0; for (let i = 0; i < H.length; i++) { const a = H[i], b = H[(i + 1) % H.length]; L += Math.hypot(a[0] - b[0], a[1] - b[1]); } return L * 100; };
+          // upper arm: tape square to the arm, widest cut in its middle fifth
+          const armG = () => { if (!body.ua) { const a = []; for (let v = 0; v < n; v++) { let s = 0; for (let k = 0; k < 4; k++) if (/^upperarm/.test(meta.bones[meta.si[v * 4 + k]])) s += meta.sw[v * 4 + k] / 255; if (s > .5) a.push(v); } body.ua = a; body.uf = new Uint8Array(n); }
+            const ix = body.ua.filter(v => up[3 * v] > 0), uf = body.uf; if (ix.length < 20) return 0; uf.fill(0); const c = [0, 0, 0]; for (const v of ix) { uf[v] = 1; for (let k = 0; k < 3; k++) c[k] += up[3 * v + k] / ix.length; }
+            let ax = [Math.SQRT1_2, -Math.SQRT1_2, 0]; for (let it = 0; it < 40; it++) { const z = [0, 0, 0]; for (const v of ix) { const dx = up[3 * v] - c[0], dy = up[3 * v + 1] - c[1], dz = up[3 * v + 2] - c[2], p = dx * ax[0] + dy * ax[1] + dz * ax[2]; z[0] += p * dx; z[1] += p * dy; z[2] += p * dz; } const l = Math.hypot(z[0], z[1], z[2]); ax = [z[0] / l, z[1] / l, z[2] / l]; }
+            let u = Math.abs(ax[2]) < .9 ? [ax[1], -ax[0], 0] : [0, ax[2], -ax[1]]; const ul = Math.hypot(u[0], u[1], u[2]); u = u.map(x => x / ul); const w = [ax[1] * u[2] - ax[2] * u[1], ax[2] * u[0] - ax[0] * u[2], ax[0] * u[1] - ax[1] * u[0]];
+            const d = v => up[3 * v] * ax[0] + up[3 * v + 1] * ax[1] + up[3 * v + 2] * ax[2], ts = ix.map(d).sort((a, b) => a - b), lo = ts[Math.floor(ts.length * .02)], hi = ts[Math.floor(ts.length * .98)]; let best = 0;
+            for (let i = 0; i < 9; i++) { const tc = lo + (.4 + .2 * i / 8) * (hi - lo), pts = [];
+              for (let e = 0; e < te.length; e += 2) { const a = te[e], b = te[e + 1]; if (!uf[a] || !uf[b]) continue; const da = d(a) - tc, db = d(b) - tc; if ((da > 0) === (db > 0)) continue; const g = da / (da - db), x = up[3 * a] + g * (up[3 * b] - up[3 * a]), y = up[3 * a + 1] + g * (up[3 * b + 1] - up[3 * a + 1]), z = up[3 * a + 2] + g * (up[3 * b + 2] - up[3 * a + 2]); pts.push([x * u[0] + y * u[1] + z * u[2], x * w[0] + y * w[1] + z * w[2]]); }
+              if (pts.length < 3) continue; pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const H = half(pts).concat(half(pts.slice().reverse())); let L = 0; for (let j = 0; j < H.length; j++) { const a = H[j], b = H[(j + 1) % H.length]; L += Math.hypot(a[0] - b[0], a[1] - b[1]); } if (L > best) best = L; }
+            return best * 100; };
+          let moved = 0;
+          for (const [id, f, side] of [['chest', hh.chest, 0], ['waist', hh.waist, 0], ['hip', hh.hip, 0], ['thigh', hh.crotch - .015, 1], ['arm', 0, 0]]) { const k = calib.sites.indexOf(id), got = id === 'arm' ? armG() : girth(f, side), want = frame.circ[id] / hs; if (k < 0 || !got || Math.abs(got - want) < .25) continue;
+            let m = 0; const r = ring(k); if (r) { for (const v of r) m += ma[v]; m /= r.length; } else m = .5; const a = solveW(calib, sex, id, m, want), b = solveW(calib, sex, id, m, got); if (a == null || b == null) continue; tg[k] = clamp(tg[k] + clamp(a - b, -.3, .3), -.6, 2.8); moved++; }
+          if (moved) { for (let k = 0; k < ns; k++) ws[k] = tg[k]; refill(); } return moved; };
       }
       const off = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; meta.grid.forEach(([a, b], k) => { off[LV[a]][LV[b]] = (k + 1) * N3; });
       // Blend the 3x3 shape grid. Inside the grid this is plain bilinear blending. Outside it each axis is
       // continued on its own (no muscle x weight cross term, which is what made big-and-heavy bodies explode),
       // and the further one axis is pushed the less the other may be.
       const up = body.up, cm = [0, 0, 0], cw = [0, 0, 0], C = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-      for (let v = 0; v < n; v++) {
+      const shape = () => { for (let v = 0; v < n; v++) {
         const pv = mv[v], i = 3 * v;
         let m = cal ? body.ma[v] : mOf(v), w = cal ? clamp(bk[v], -.2, 2.2) : clamp(wf + bk[v], W_MIN, W_MAX);
         let em = Math.min(M_OVER, Math.max(0, m - 1)), ew = w > 1 ? w - 1 : w < 0 ? w : 0;
@@ -216,7 +247,9 @@
         for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) { const cc = C[a * 3 + b], o = off[a][b] + i; if (cc !== 0 && o !== i) { x += cc * bin[o]; y += cc * bin[o + 1]; z += cc * bin[o + 2]; } }
         x *= q; y *= q; z *= q; const o = v * 12; up[i] = x; up[i + 1] = y; up[i + 2] = z;
         pos[i] = vm[o] * x + vm[o + 1] * y + vm[o + 2] * z + vm[o + 3]; pos[i + 1] = vm[o + 4] * x + vm[o + 5] * y + vm[o + 6] * z + vm[o + 7]; pos[i + 2] = vm[o + 8] * x + vm[o + 9] * y + vm[o + 10] * z + vm[o + 11];
-      }
+      } };
+      shape(); if (retape) for (let it = 0; it < 2 && retape(up); it++) shape();
+      if (cal) { let any = false; for (let v = 0; v < n; v++) if (fl[v] > .002) { bk[v] += fl[v] * .35; any = true; } if (any) shape(); }   // a flexed muscle swells on top of the measured size
       { const ed = body.ed, dg = body.dg, t = body.t3, dw = body.dw, lam = .08 + .3 * clamp((frame.bf - fo - .08) / .12, 0, 1);
         for (let it = 0; it < 2; it++) { t.fill(0);
           for (let e = 0; e < ed.length; e += 2) { const a = 3 * ed[e], b = 3 * ed[e + 1]; t[a] += pos[b]; t[a + 1] += pos[b + 1]; t[a + 2] += pos[b + 2]; t[b] += pos[a]; t[b + 1] += pos[a + 1]; t[b + 2] += pos[a + 2]; }
