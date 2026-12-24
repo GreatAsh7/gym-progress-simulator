@@ -67,7 +67,7 @@
     ring.rotation.x = Math.PI / 2; sc.add(ring);
 
     const fig = new T.Group(); sc.add(fig);
-    let calib = null, meta = null, body = null, frame = null, heat = true, failed = false, pose = 'relaxed', poseT = 1, poseKey = '', flexA = {}, focusId = null;
+    let calib = null, meta = null, body = null, frame = null, heat = true, failed = false, pose = 'relaxed', poseFrom = 'relaxed', poseT = 1, poseKey = '', flexA = {}, focusId = null;
     const bins = {}, wanted = {};
     const RED = [lin(226), lin(38), lin(38)], BLUE = [lin(58), lin(120), lin(224)];
 
@@ -111,25 +111,47 @@
       const gp = new Float32Array(N * 3), gc = new Float32Array(N * 3);
       geo.setAttribute('position', new T.BufferAttribute(gp, 3)); geo.setAttribute('color', new T.BufferAttribute(gc, 3));
       geo.setIndex(new T.BufferAttribute(sub.index, 1));
-      { let o = 0; sub.groups.forEach((c, k) => { geo.addGroup(o, c, k); o += c; }); }
+      geo.setAttribute('normal', new T.BufferAttribute(new Float32Array(N * 3), 3));
       const skinM = new T.MeshStandardMaterial({ vertexColors: true, roughness: .58, metalness: 0 });
-      const clothM = new T.MeshStandardMaterial({ vertexColors: true, roughness: .9, metalness: 0, side: T.DoubleSide });
-      const trim = off => sh => {   // cut the hem and waistband as clean lines instead of along mesh faces
-        sh.vertexShader = 'attribute float cut;\nvarying float vCut;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCut = cut;\ntransformed += objectNormal * ' + off + ';');
-        sh.fragmentShader = 'varying float vCut;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\nif (vCut > 0.0) discard;');
+      const clothM = new T.MeshStandardMaterial({ vertexColors: true, roughness: .9, metalness: 0, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });   // drawn a hair nearer, so skin never pokes through at the edges
+      // Cloth edges (neckline, armholes, hems, waistband) are cut per pixel from each point's place on the resting body,
+      // so they come out as clean curves instead of following the mesh faces.
+      const gl = x => { const s = (+x).toFixed(5); return s.indexOf('.') < 0 ? s + '.0' : s; }, C = meta.clo, R = meta.rest;
+      const edge = !C || !R ? { top: 'float c = vCut;', shorts: 'float c = vCut;' } : (() => { const t = C.top, S = C.shorts, L = S.legs, v3 = a => 'vec3(' + a.map(gl).join(',') + ')';
+        return { top: 'vec3 r = vRest; float qa = abs(r.x) - ' + gl(t[3] + t[2]) + ', qb = r.y - ' + gl(t[1] + t[2]) + '; float hole = ((qa > 0.0 && qb > 0.0) ? min(qa, qb) : -length(vec2(min(qa, 0.0), min(qb, 0.0)))) + ' + gl(t[2]) + ';\nfloat c = max(max(' + gl(t[0]) + ' - r.y, hole), max(' + gl(t[5]) + ' - length(vec2(r.x, (r.y - ' + gl(t[4]) + ') * 0.8)), vCut));',
+          shorts: 'vec3 r = vRest; float c = max(r.y - ' + gl(S.yw) + ', r.x >= 0.0 ? dot(r - ' + v3(L[0][0]) + ', ' + v3(L[0][1]) + ') - ' + gl(S.sc) + ' : dot(r - ' + v3(L[1][0]) + ', ' + v3(L[1][1]) + ') - ' + gl(S.sc) + ');' }; })();
+      const trim = (off, code) => sh => {
+        sh.vertexShader = 'attribute float cut;\nattribute vec3 rest;\nvarying float vCut;\nvarying vec3 vRest;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCut = cut;\nvRest = rest;\ntransformed += objectNormal * ' + off + ';');
+        sh.fragmentShader = 'varying float vCut;\nvarying vec3 vRest;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\n' + code + '\nif (c > 0.0) discard;');
       };
-      clothM.onBeforeCompile = trim('0.003');
-      const topM = new T.MeshStandardMaterial({ color: 0x2a2d33, roughness: .8, metalness: 0 }); topM.onBeforeCompile = trim('0.006');
-      const cut = new Float32Array(N); for (let i = 0; i < n; i++) cut[i] = meta.cut[i];
-      for (let e = 0; e < sub.ea.length; e++) cut[n + e] = (meta.cut[sub.ea[e]] + meta.cut[sub.eb[e]]) / 2;
-      geo.setAttribute('cut', new T.BufferAttribute(cut, 1));
-      const mesh = new T.Mesh(geo, [skinM, clothM, topM]); mesh.castShadow = mesh.receiveShadow = true; fig.add(mesh);
+      clothM.onBeforeCompile = trim('0.003', edge.shorts);
+      const topM = new T.MeshStandardMaterial({ color: 0x2a2d33, roughness: .8, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }); topM.onBeforeCompile = trim('0.006', edge.top);
+      const cut = new Float32Array(N), rest = new Float32Array(N * 3), tw = new Float32Array(n); for (let i = 0; i < n; i++) cut[i] = meta.cut[i];
+      if (R) for (let j = 0; j < R.ix.length; j++) { const v = R.ix[j]; rest[3 * v] = R.p[3 * j] / 1000; rest[3 * v + 1] = R.p[3 * j + 1] / 1000; rest[3 * v + 2] = R.p[3 * j + 2] / 1000; tw[v] = R.w[j] / 255; }
+      for (let e = 0; e < sub.ea.length; e++) cut[n + e] = (cut[sub.ea[e]] + cut[sub.eb[e]]) / 2;
+      { const raw = rest.slice(0, n * 3), st = sub.st, si = sub.si, sw = sub.sw;   // smoothed exactly like the drawn positions, or the edges kink at every vertex
+        for (let v = 0; v < N; v++) { let x = 0, y = 0, z = 0; for (let k = st[v], e = st[v + 1]; k < e; k++) { const i = 3 * si[k], w = sw[k]; x += w * raw[i]; y += w * raw[i + 1]; z += w * raw[i + 2]; } rest[3 * v] = x; rest[3 * v + 1] = y; rest[3 * v + 2] = z; } }
+      geo.setAttribute('cut', new T.BufferAttribute(cut, 1)); geo.setAttribute('rest', new T.BufferAttribute(rest, 3));
+      // Skin, shorts and top are drawn separately from the same vertices. The cloth's shadow has to be trimmed like the cloth
+      // itself, or the untrimmed faces leave a ragged dark band on the skin beside every edge.
+      const depthM = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide });
+      depthM.onBeforeCompile = sh => { sh.vertexShader = 'attribute float cut;\nattribute vec3 rest;\nvarying float vCut;\nvarying vec3 vRest;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCut = cut;\nvRest = rest;'); sh.fragmentShader = 'varying float vCut;\nvarying vec3 vRest;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\n' + edge.shorts + '\nif (c > 0.0) discard;'); };
+      const mesh = new T.Group(); fig.add(mesh);
+      [skinM, clothM, topM].forEach((mat, k) => { let o = 0; for (let j = 0; j < k; j++) o += sub.groups[j];
+        const g = k ? new T.BufferGeometry() : geo; if (k) { for (const a of ['position', 'color', 'normal', 'cut', 'rest']) g.setAttribute(a, geo.attributes[a]); g.setIndex(geo.index); }
+        g.setDrawRange(o, sub.groups[k]); const m = new T.Mesh(g, mat); m.receiveShadow = true; m.castShadow = k < 2; m.frustumCulled = false; if (k === 1) m.customDepthMaterial = depthM; mesh.add(m); });
       const tint = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) tint[i] = lin(meta.tint[i]);
       const ids = Object.keys(meta.masks), dom = new Int16Array(n).fill(-1), dw = new Uint8Array(n);
       ids.forEach((id, k) => { const m = meta.masks[id]; for (let j = 0; j < m.ix.length; j++) if (m.w[j] > dw[m.ix[j]]) { dw[m.ix[j]] = m.w[j]; dom[m.ix[j]] = k; } });
       const es = new Set(), ix = meta.skin; for (let i = 0; i < ix.length; i += 3) for (let k = 0; k < 3; k++) { const a = ix[i + k], b = ix[i + (k + 1) % 3]; es.add(a < b ? a * n + b : b * n + a); }
       const ed = new Uint32Array(es.size * 2), dg = new Float32Array(n); let ei = 0; for (const e of es) { const a = Math.floor(e / n), b = e % n; ed[ei++] = a; ed[ei++] = b; dg[a]++; dg[b]++; }
       for (let i = 0; i < n; i++) dg[i] = dg[i] ? 1 / dg[i] : 0;
+      // elbows: vertices shared between upper arm and forearm, for the bend correction in update()
+      const bi = nm => meta.bones.indexOf(nm), hinge = ['.L', '.R'].map(S => {
+        const u = [bi('upperarm01' + S), bi('upperarm02' + S)], l = [bi('lowerarm01' + S), bi('lowerarm02' + S)], vs = [];
+        for (let v = 0; v < n; v++) { let a = 0, b = 0; for (let k = 0; k < 4; k++) { const w = meta.sw[v * 4 + k], s = meta.si[v * 4 + k]; if (!w) continue; if (u.includes(s)) a += w; else if (l.includes(s)) b += w; } if (a > 4 && b > 4) vs.push(v); }
+        return { u, l, vs };
+      });
       // eyes
       const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d');
       g.fillStyle = '#c9c1ba'; g.fillRect(0, 0, 256, 128);
@@ -141,7 +163,53 @@
       const eyeM = new T.MeshStandardMaterial({ map: et, roughness: .25 }), eyeG = new T.SphereGeometry(1, 24, 16);
       const eyes = [new T.Mesh(eyeG, eyeM), new T.Mesh(eyeG, eyeM)]; eyes.forEach(e => fig.add(e));
       body = { n, N, sub, ma: new Float32Array(n), up: new Float32Array(n * 3), tmp: new Float32Array(n), t3: new Float32Array(n * 3), pt: (() => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = meta.paint[i] / 255; for (const v of meta.shorts) a[v] = Math.max(a[v], .75); return a; })(),   // growth colours also show on the shorts, or glute growth would be invisible
-        aw: (() => { const a = new Float32Array(n), m = meta.masks.abs; if (m) for (let j = 0; j < m.ix.length; j++) a[m.ix[j]] = m.w[j] / 255; return a; })(), gp, gc, geo, pos, col, tint, ids, dom, dw, mesh, eyes, topM, mv: new Float32Array(n), acc: new Float32Array(n), fl: new Float32Array(n), vm: new Float32Array(n * 12), vmA: new Float32Array(n * 12), vmB: new Float32Array(n * 12), bk: new Float32Array(n), cav: new Float32Array(n), ed, dg };
+        aw: (() => { const a = new Float32Array(n), m = meta.masks.abs; if (m) for (let j = 0; j < m.ix.length; j++) a[m.ix[j]] = m.w[j] / 255; return a; })(), gp, gc, geo, pos, col, tint, ids, dom, dw, mesh, eyes, topM, mv: new Float32Array(n), acc: new Float32Array(n), fl: new Float32Array(n), vm: new Float32Array(n * 12), vmA: new Float32Array(n * 12), vmB: new Float32Array(n * 12), bk: new Float32Array(n), cav: new Float32Array(n), ed, dg, hinge, hc: {}, pk: {}, tw, fs: (() => { const a = new Float32Array(n).fill(1); for (let v = 0; v < n; v++) { let h = 0; for (let k = 0; k < 4; k++) if (!/^(spine|clavicle|shoulder|upperarm|lowerarm|wrist|finger|metacarpal|pelvis|upperleg|lowerleg|foot|toe|breast|neck)/.test(meta.bones[meta.si[v * 4 + k]])) h += meta.sw[v * 4 + k] / 255; a[v] = 1 - .75 * h; } return a; })(),   // the face is finely modelled: full crease shading makes it look lumpy
+        twv: (() => { const a = []; for (let v = 0; v < n; v++) if (tw[v] > 0) a.push(v); return a; })(), twe: (() => { const a = []; for (let e = 0; e < ed.length; e += 2) if (tw[ed[e]] > 0 || tw[ed[e + 1]] > 0) a.push(ed[e], ed[e + 1]); return a; })() };
+    }
+
+    // The bend between two bones as one turn about an axis: angle, axis direction, a point on it, slide along it.
+    function screw(B, a, b) {
+      const A = a * 12, C = b * 12, R = [], t = [];
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) R[i * 3 + j] = B[C + i * 4] * B[A + j * 4] + B[C + i * 4 + 1] * B[A + j * 4 + 1] + B[C + i * 4 + 2] * B[A + j * 4 + 2];
+      for (let i = 0; i < 3; i++) t[i] = B[C + i * 4 + 3] - (R[i * 3] * B[A + 3] + R[i * 3 + 1] * B[A + 7] + R[i * 3 + 2] * B[A + 11]);
+      const th = Math.acos(clamp((R[0] + R[4] + R[8] - 1) / 2, -1, 1)); if (th < .05 || th > 3) return null;
+      const s2 = 2 * Math.sin(th), n = [(R[7] - R[5]) / s2, (R[2] - R[6]) / s2, (R[3] - R[1]) / s2], tp = n[0] * t[0] + n[1] * t[1] + n[2] * t[2];
+      const q = [t[0] - tp * n[0], t[1] - tp * n[1], t[2] - tp * n[2]], ct = 1 / Math.tan(th / 2);
+      return { th, n, tp, c: [.5 * (q[0] + (n[1] * q[2] - n[2] * q[1]) * ct), .5 * (q[1] + (n[2] * q[0] - n[0] * q[2]) * ct), .5 * (q[2] + (n[0] * q[1] - n[1] * q[0]) * ct)] };
+    }
+    // Plain skinning cuts the corner at a bent elbow and the arm loses volume there. Move those vertices onto the arc
+    // they would follow if the joint turned them: adds k * (arc position - straight-line position) to pos.
+    function bend(sex, ps, k) {
+      const B = meta.sex[sex].poses[ps]; if (!B || !k) return; const { up, pos, hinge, hc } = body, si = meta.si, sw = meta.sw;
+      hinge.forEach((h, side) => {
+        const key = sex + ps + side; if (!(key in hc)) hc[key] = h.u[1] < 0 || h.l[0] < 0 ? null : screw(B, h.u[1], h.l[0]); const S = hc[key]; if (!S) return;
+        const { n, c } = S, rotv = (d, a, o) => { const ca = Math.cos(a), sa = Math.sin(a), nd = (n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) * (1 - ca); o[0] = d[0] * ca + (n[1] * d[2] - n[2] * d[1]) * sa + n[0] * nd; o[1] = d[1] * ca + (n[2] * d[0] - n[0] * d[2]) * sa + n[1] * nd; o[2] = d[2] * ca + (n[0] * d[1] - n[1] * d[0]) * sa + n[2] * nd; };
+        const pU = [0, 0, 0], pL = [0, 0, 0], d = [0, 0, 0], r1 = [0, 0, 0], r2 = [0, 0, 0];
+        for (const v of h.vs) {
+          const x = up[3 * v], y = up[3 * v + 1], z = up[3 * v + 2]; let a = 0, b = 0; pU[0] = pU[1] = pU[2] = pL[0] = pL[1] = pL[2] = 0;
+          for (let j = 0; j < 4; j++) { const w = sw[v * 4 + j] / 255, s = si[v * 4 + j]; if (!w) continue; const isU = h.u.includes(s), isL = !isU && h.l.includes(s); if (!isU && !isL) continue; const o = s * 12, P = isU ? pU : pL; if (isU) a += w; else b += w;
+            P[0] += w * (B[o] * x + B[o + 1] * y + B[o + 2] * z + B[o + 3]); P[1] += w * (B[o + 4] * x + B[o + 5] * y + B[o + 6] * z + B[o + 7]); P[2] += w * (B[o + 8] * x + B[o + 9] * y + B[o + 10] * z + B[o + 11]); }
+          const t = b / (a + b); for (let i = 0; i < 3; i++) { pU[i] /= a; pL[i] /= b; d[i] = pU[i] - c[i]; }
+          rotv(d, t * S.th, r1); rotv(d, S.th, r2); const g = k * (a + b), i3 = 3 * v;
+          for (let i = 0; i < 3; i++) pos[i3 + i] += g * (c[i] + r1[i] + t * S.tp * n[i] + t * (pL[i] - (c[i] + r2[i] + S.tp * n[i])) - ((1 - t) * pU[i] + t * pL[i]));
+        }
+      });
+    }
+    // A flexed biceps bunches up into a peak (and the triceps tightens under it): push those vertices out from the arm's axis.
+    function peaks(sex, bin) {
+      if (body.pk[sex]) return body.pk[sex]; const n = body.n, q = meta.q, out = { v: [], r: [], w: [], id: [] }, si = meta.si, sw = meta.sw;
+      const uw = new Float32Array(n); for (let v = 0; v < n; v++) for (let k = 0; k < 4; k++) if (/^upperarm/.test(meta.bones[si[v * 4 + k]])) uw[v] += sw[v * 4 + k] / 255;
+      for (const sg of [1, -1]) {
+        const ix = []; for (let v = 0; v < n; v++) if (uw[v] > .5 && bin[3 * v] * sg > 0) ix.push(v); if (ix.length < 20) continue;
+        const c = [0, 0, 0]; for (const v of ix) for (let k = 0; k < 3; k++) c[k] += bin[3 * v + k] * q / ix.length;
+        let ax = [sg * Math.SQRT1_2, -Math.SQRT1_2, 0]; for (let it = 0; it < 40; it++) { const z = [0, 0, 0]; for (const v of ix) { const dx = bin[3 * v] * q - c[0], dy = bin[3 * v + 1] * q - c[1], dz = bin[3 * v + 2] * q - c[2], p = dx * ax[0] + dy * ax[1] + dz * ax[2]; z[0] += p * dx; z[1] += p * dy; z[2] += p * dz; } const l = Math.hypot(z[0], z[1], z[2]); ax = [z[0] / l, z[1] / l, z[2] / l]; }
+        if (ax[0] * sg < 0) ax = ax.map(x => -x);   // from shoulder to elbow
+        const dd = v => (bin[3 * v] * q - c[0]) * ax[0] + (bin[3 * v + 1] * q - c[1]) * ax[1] + (bin[3 * v + 2] * q - c[2]) * ax[2], ts = ix.map(dd).sort((a, b) => a - b), lo = ts[Math.floor(ts.length * .02)], hi = ts[Math.floor(ts.length * .98)];
+        for (const [id, s0, sd, amt] of [['biceps', .44, .2, 1.3], ['triceps', .38, .24, .45]]) { const m = meta.masks[id]; if (!m) continue;
+          for (let j = 0; j < m.ix.length; j++) { const v = m.ix[j]; if (bin[3 * v] * sg <= 0 || uw[v] < .15) continue; const t = dd(v), s = (t - lo) / (hi - lo), w = m.w[j] / 255 * Math.exp(-Math.pow((s - s0) / sd, 2)) * amt * Math.min(1, uw[v] / .6); if (w < .01) continue;
+            const r = [bin[3 * v] * q - c[0] - t * ax[0], bin[3 * v + 1] * q - c[1] - t * ax[1], bin[3 * v + 2] * q - c[2] - t * ax[2]], l = Math.hypot(r[0], r[1], r[2]) || 1; out.v.push(v); out.r.push(r[0] / l, r[1] / l, r[2] / l); out.w.push(w); out.id.push(id === 'biceps' ? 0 : 1); } }
+      }
+      return body.pk[sex] = out;
     }
 
     function update() {
@@ -193,7 +261,7 @@
         // asked for. A few rounds of correction close that gap: read the value beside each tape line, nudge, repeat.
         const rg = calib.ring && calib.ring[sex], rw = calib.ringw && calib.ringw[sex], ed = body.ed, dg = body.dg, t = body.tmp, ring = k => rg && rg[calib.sites[k]] && rg[calib.sites[k]].length ? rg[calib.sites[k]] : null;
         const tg = calib.sites.map((id, k) => { let m = sn[k] ? sm[k] / sn[k] : .5; const r = ring(k); if (r) { m = 0; for (const v of r) m += ma[v]; m /= r.length; } const w = solveW(calib, sex, id, m, frame.circ[id] / hs); return w == null ? wf : w; });
-        const ws = tg.slice();
+        const ws = tg.slice(), tg0 = tg.slice();
         refill = () => { for (let round = 0, nr = rg ? 4 : 1; round < nr; round++) {
           for (let v = 0; v < n; v++) { let a = 0, b = 0; for (let k = 0; k < 3; k++) { const w = vw[3 * v + k]; a += w * ws[vs[3 * v + k]]; b += w; } bk[v] = b ? a / b : wf; }
           for (let it = 0; it < 3; it++) { t.fill(0); for (let e = 0; e < ed.length; e += 2) { t[ed[e]] += bk[ed[e + 1]]; t[ed[e + 1]] += bk[ed[e]]; } for (let v = 0; v < n; v++) if (dg[v]) bk[v] = .4 * bk[v] + .6 * t[v] * dg[v]; }
@@ -223,7 +291,8 @@
             return best * 100; };
           let moved = 0;
           for (const [id, f, side] of [['chest', hh.chest, 0], ['waist', hh.waist, 0], ['hip', hh.hip, 0], ['thigh', hh.crotch - .015, 1], ['arm', 0, 0]]) { const k = calib.sites.indexOf(id), got = id === 'arm' ? armG() : girth(f, side), want = frame.circ[id] / hs; if (k < 0 || !got || Math.abs(got - want) < .25) continue;
-            let m = 0; const r = ring(k); if (r) { for (const v of r) m += ma[v]; m /= r.length; } else m = .5; const a = solveW(calib, sex, id, m, want), b = solveW(calib, sex, id, m, got); if (a == null || b == null) continue; tg[k] = clamp(tg[k] + clamp(a - b, -.3, .3), -.6, 2.8); moved++; }
+            let m = 0; const r = ring(k); if (r) { for (const v of r) m += ma[v]; m /= r.length; } else m = .5; const a = solveW(calib, sex, id, m, want), b = solveW(calib, sex, id, m, got); if (a == null || b == null) continue; tg[k] = clamp(tg[k] + clamp(a - b, -.3, .3), -.6, 2.8); if (id === 'thigh') tg[k] = Math.max(tg[k], tg0[k] - .15);   // a heavy hip hangs into the thigh's tape line: do not thin the whole leg to make up for it
+            moved++; }
           if (moved) { for (let k = 0; k < ns; k++) ws[k] = tg[k]; refill(); } return moved; };
       }
       const off = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; meta.grid.forEach(([a, b], k) => { off[LV[a]][LV[b]] = (k + 1) * N3; });
@@ -250,6 +319,14 @@
       } };
       shape(); if (retape) for (let it = 0; it < 2 && retape(up); it++) shape();
       if (cal) { let any = false; for (let v = 0; v < n; v++) if (fl[v] > .002) { bk[v] += fl[v] * .35; any = true; } if (any) shape(); }   // a flexed muscle swells on top of the measured size
+      bend(sex, pose, .85 * pt_); if (pt_ < 1 && poseFrom !== pose) bend(sex, poseFrom, .85 * (1 - pt_));
+      { const fb = ((flexA.biceps || 0) * (1 - pt_) + (FB.biceps || 0) * pt_) / .3; if (fb > .01) { const K = peaks(sex, bin), hs = [fb * (.004 + .013 * P('biceps')) * (.45 + .55 * show), fb * (.004 + .013 * P('triceps')) * (.45 + .55 * show)];
+        for (let j = 0; j < K.v.length; j++) { const v = K.v[j], o = v * 12, i = 3 * v, h = K.w[j] * hs[K.id[j]], x = K.r[3 * j] * h, y = K.r[3 * j + 1] * h, z = K.r[3 * j + 2] * h; pos[i] += vm[o] * x + vm[o + 1] * y + vm[o + 2] * z; pos[i + 1] += vm[o + 4] * x + vm[o + 5] * y + vm[o + 6] * z; pos[i + 2] += vm[o + 8] * x + vm[o + 9] * y + vm[o + 10] * z; } } }
+      // A sports top holds the chest in: smooth the surface it covers, more on heavier builds where the bare shape would poke out.
+      if (sex === 'f' && body.twe.length) { const tw = body.tw, te = body.twe, t = body.t3, dg = body.dg, its = Math.round(5 + 120 * clamp((frame.bf - .3) / .15, 0, 1));
+        for (let it = 0; it < its; it++) { for (let e = 0; e < te.length; e += 2) { const a = 3 * te[e], b = 3 * te[e + 1]; t[a] = t[a + 1] = t[a + 2] = t[b] = t[b + 1] = t[b + 2] = 0; }
+          for (let e = 0; e < te.length; e += 2) { const a = 3 * te[e], b = 3 * te[e + 1]; t[a] += pos[b]; t[a + 1] += pos[b + 1]; t[a + 2] += pos[b + 2]; t[b] += pos[a]; t[b + 1] += pos[a + 1]; t[b + 2] += pos[a + 2]; }
+          for (const v of body.twv) { const k = .5 * tw[v], i = 3 * v, d = dg[v]; pos[i] += k * (t[i] * d - pos[i]); pos[i + 1] += k * (t[i + 1] * d - pos[i + 1]); pos[i + 2] += k * (t[i + 2] * d - pos[i + 2]); } } }
       { const ed = body.ed, dg = body.dg, t = body.t3, dw = body.dw, lam = .08 + .3 * clamp((frame.bf - fo - .08) / .12, 0, 1);
         for (let it = 0; it < 2; it++) { t.fill(0);
           for (let e = 0; e < ed.length; e += 2) { const a = 3 * ed[e], b = 3 * ed[e + 1]; t[a] += pos[b]; t[a + 1] += pos[b + 1]; t[a + 2] += pos[b + 2]; t[b] += pos[a]; t[b + 1] += pos[a + 1]; t[b + 2] += pos[a + 2]; }
@@ -261,7 +338,7 @@
       const nr = geo.attributes.normal.array, cav = body.cav, ed = body.ed; cav.fill(0);
       for (let e = 0; e < ed.length; e += 2) { const a = 3 * ed[e], b = 3 * ed[e + 1], dx = pos[b] - pos[a], dy = pos[b + 1] - pos[a + 1], dz = pos[b + 2] - pos[a + 2], l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1; cav[ed[e]] += (dx * nr[a] + dy * nr[a + 1] + dz * nr[a + 2]) / l; cav[ed[e + 1]] -= (dx * nr[b] + dy * nr[b + 1] + dz * nr[b + 2]) / l; }
       for (let v = 0; v < n; v++) {
-        const i = 3 * v, c = cav[v] * body.dg[v], sh = 1 - clamp(c * 1.2, -.08, .22);
+        const i = 3 * v, c = cav[v] * body.dg[v], sh = 1 - clamp(c * 1.2, -.08, .22) * body.fs[v];
         const al = heat ? Math.min(1, Math.abs(acc[v])) * .6 * body.pt[v] : 0, hc = acc[v] >= 0 ? RED : BLUE;
         col[i] = (tint[i] + (hc[0] - tint[i]) * al) * sh; col[i + 1] = (tint[i + 1] + (hc[1] - tint[i + 1]) * al) * (sh - (1 - sh) * .25); col[i + 2] = (tint[i + 2] + (hc[2] - tint[i + 2]) * al) * (sh - (1 - sh) * .35);
       }
@@ -272,7 +349,7 @@
       fig.scale.setScalar(s); body.mesh.position.y = -lo; body.lo = lo; body.s = s; if (focusId) aimAt(focusId);
       body.eyes.forEach((e, k) => { e.position.set(sx.eyes[k][0], sx.eyes[k][1] - lo, sx.eyes[k][2]); e.scale.setScalar(sx.eyeR); });
       geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true;
-      geo.attributes.normal.needsUpdate = true; geo.computeBoundingSphere(); geo.computeBoundingBox();
+      geo.attributes.normal.needsUpdate = true; geo.computeBoundingSphere(); geo.computeBoundingBox(); for (const m of body.mesh.children) { m.geometry.boundingSphere = geo.boundingSphere; m.geometry.boundingBox = geo.boundingBox; }
       draw();
     }
     function want(sex) {
@@ -312,7 +389,7 @@
     function pick(e) {
       if (!body || !frame) return null;
       const b = stage.getBoundingClientRect(); pt.set((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1); ray.setFromCamera(pt, cam);
-      const h = ray.intersectObject(body.mesh, false)[0]; let id = null;
+      const h = ray.intersectObject(body.mesh, true)[0]; let id = null;
       if (h) { let bw = 0; for (let v of [h.face.a, h.face.b, h.face.c]) { if (v >= body.n) v = body.sub.ea[v - body.n]; if (body.dw[v] > bw) { bw = body.dw[v]; id = body.ids[body.dom[v]]; } } if (bw < 70) id = null; }
       return id;
     }
@@ -347,7 +424,7 @@
       setPose(id) {
         if (!POSES.some(p => p.id === id) || id === pose) return;
         if (body) { body.vmA.set(body.vm); const from = FLEX[pose] || {}, to = FLEX[id] || {}, t = poseT >= 1 ? 1 : poseT; const mix = {}; for (const k in flexA) mix[k] = flexA[k] * (1 - t); for (const k in from) mix[k] = (mix[k] || 0) + from[k] * t; flexA = mix; }
-        pose = id; poseT = 0; if (still) { poseT = 1; update(); }
+        poseFrom = pose; pose = id; poseT = 0; if (still) { poseT = 1; update(); }
       },
       focus(id) {
         focusId = id && meta && meta.masks[id] ? id : (id && !meta ? id : null);
@@ -355,6 +432,7 @@
         if (still) { Object.assign(camNow, camGoal); draw(); }
       },
       _unposed() { return body && { up: body.up, s: body.s, ws: body.ws }; },   // test hook: the shaped mesh before posing, and its scale
+      _look(g, v) { focusId = null; Object.assign(camGoal, g); return this._snap(v); },   // test hook: aim the camera anywhere
       _snap(v) { poseT = 1; if (v != null) { rot = v; tgt = null; } else if (tgt !== null) { rot = tgt; tgt = null; } update(); Object.assign(camNow, camGoal); draw(); return rd.domElement.toDataURL('image/jpeg', .8); },   // test hook: settle everything and grab the frame
       resize
     };
